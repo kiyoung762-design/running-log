@@ -1,8 +1,8 @@
 /* 오늘도 심장 ON 서비스워커 — 앱 껍데기는 캐시해서 지하·음영에서도 열린다.
    지도 타일과 카카오 SDK는 캐시하지 않고 그대로 네트워크로 보낸다. */
-const SHELL = 'runlog-shell-v28';
+const SHELL = 'runlog-shell-v29';
 const FILES = [
-  './', './index.html', './app.css?v=28', './app.js?v=28', './manifest.json',
+  './', './index.html', './app.css?v=29', './app.js?v=29', './manifest.json',
   './fonts/DSEG7Classic-Bold.woff2', './logo-mark.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png'
 ];
 

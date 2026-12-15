@@ -64,13 +64,18 @@ input{ font-family:inherit; }
 
 .me{ position:relative; width:22px; height:22px; }
 .me .core{
-  position:absolute; left:50%; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px;
-  border-radius:50%; background:var(--accent); border:3px solid #fff;
-  box-shadow:0 1px 5px rgba(16,24,40,.35);
+  position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px;
+  border-radius:50%; background:var(--accent); border:3.5px solid #fff;
+  box-shadow:0 2px 8px rgba(16,24,40,.42), 0 0 0 1px rgba(255,77,20,.25);
+}
+.me::after{
+  content:''; position:absolute; left:50%; top:50%; width:36px; height:36px; margin:-18px 0 0 -18px;
+  border-radius:50%; border:1.5px solid rgba(255,77,20,.32); pointer-events:none;
 }
 .me .halo{
-  position:absolute; left:50%; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px;
-  border-radius:50%; background:rgba(255,77,20,.28); animation:halo 2.2s infinite;
+  position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px;
+  border-radius:50%; background:rgba(255,77,20,.24);
+  animation:halo 2.6s cubic-bezier(.22,.61,.36,1) infinite;
 }
 @keyframes halo{ 0%{ transform:scale(1); opacity:.8;} 100%{ transform:scale(2.6); opacity:0;} }
 .pin{ width:14px; height:14px; border-radius:50%; border:3px solid #fff; box-shadow:0 1px 4px rgba(16,24,40,.35); }
@@ -162,10 +167,10 @@ input{ font-family:inherit; }
 /* 목적지 방향 바늘 — 지도가 북쪽 기준이라 회전만으로 방향이 맞는다 */
 .me .needle{ position:absolute; left:50%; top:50%; width:44px; height:44px; display:none; transform-origin:50% 50%; pointer-events:none; }
 .me .needle::before{
-  content:''; position:absolute; left:50%; top:-9px; margin-left:-7px;
-  border-left:7px solid transparent; border-right:7px solid transparent;
-  border-bottom:13px solid #ff4d14;
-  filter:drop-shadow(0 1px 2px rgba(16,24,40,.4));
+  content:''; position:absolute; left:50%; top:-17px; margin-left:-8px;
+  border-left:8px solid transparent; border-right:8px solid transparent;
+  border-bottom:14px solid var(--accent);
+  filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 1px 2px rgba(16,24,40,.45));
 }
 
 /* 목적지 검색 시트 */

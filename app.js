@@ -321,8 +321,9 @@
       center: new kakao.maps.LatLng(center.lat, center.lng), level: 6
     });
     M.map.setZoomable(false);
-    M.casing = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
-    M.poly = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
+    M.shadow = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 15, strokeColor: '#111417', strokeOpacity: .16, strokeStyle: 'solid' });
+    M.casing = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 12, strokeColor: '#ffffff', strokeOpacity: 1, strokeStyle: 'solid' });
+    M.poly = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 7, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
     const el = document.createElement('div');
     el.className = 'me';
     el.innerHTML = '<div class="halo"></div><div class="core"></div><div class="needle"></div>';
@@ -351,6 +352,7 @@
     const path = S.pts.map((p) => new kakao.maps.LatLng(p[0], p[1]));
     M.poly.setPath(path);
     M.casing.setPath(path);
+    if (M.shadow) M.shadow.setPath(path);
   }
 
   /* ── 위치 추적 ──────────────────────────────────────────── */
@@ -480,7 +482,7 @@
     S.dist = 0; S.pts = []; S.kmDone = 0; S.accuracy = null;
     S.elapsedFrozen = null; S.halfDone = false; S.goalDone = false;
     S.arrived = false; S.dest0 = 0;
-    if (M.ok && M.poly) { M.poly.setPath([]); M.casing.setPath([]); }
+    if (M.ok && M.poly) { M.poly.setPath([]); M.casing.setPath([]); if (M.shadow) M.shadow.setPath([]); }
     setFollow(true);
   }
 
@@ -1048,8 +1050,9 @@
     const first = rec.pts[0] || [DEFAULT_CENTER.lat, DEFAULT_CENTER.lng];
     const map = new kakao.maps.Map(host, { center: new kakao.maps.LatLng(first[0], first[1]), level: 5 });
     const path = rec.pts.map((p) => new kakao.maps.LatLng(p[0], p[1]));
-    new kakao.maps.Polyline({ map, path, strokeWeight: 10, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
-    new kakao.maps.Polyline({ map, path, strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
+    new kakao.maps.Polyline({ map, path, strokeWeight: 14, strokeColor: '#111417', strokeOpacity: .16, strokeStyle: 'solid' });
+    new kakao.maps.Polyline({ map, path, strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: 1, strokeStyle: 'solid' });
+    new kakao.maps.Polyline({ map, path, strokeWeight: 7, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
     const pin = (cls, pos) => {
       const d = document.createElement('div');
       d.className = 'pin ' + cls;
