@@ -733,7 +733,7 @@
     const vars = { autoplay: 1, controls: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin };
     if (kind === 'list') { vars.listType = 'playlist'; vars.list = id; } else { vars.videoId = id; }
     try {
-    YT.player = new YT.Player('ytPlayer', {
+    YT.player = new window.YT.Player('ytPlayer', {
       host: 'https://www.youtube-nocookie.com',
       width: '100%', height: '100%',
       playerVars: vars,
