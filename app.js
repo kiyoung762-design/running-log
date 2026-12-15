@@ -100,6 +100,10 @@
     return Number.isInteger(r) ? String(r) : r.toFixed(1);
   }
   function num(v) { return Number(String(v).replace(',', '.')).toFixed(1); }
+  function localDateKey(ts) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
 
   /* ── 저장 ───────────────────────────────────────────────── */
   const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
@@ -694,8 +698,6 @@
 
   /* ── 유튜브 음악 ───────────────────────────────────────── */
   const YT = { player: null, ready: false, playing: false, vol: 70, name: '', kind: null, list: null, video: null, errors: 0 };
-  window.__dbg = () => ({ playing: YT.playing, state: YT.player && YT.player.getPlayerState ? YT.player.getPlayerState() : null,
-    t: YT.player && YT.player.getCurrentTime ? YT.player.getCurrentTime() : null, err: YT.errors, kind: YT.kind, name: YT.name });
 
   function loadYT() {
     if (window.YT && window.YT.Player) return Promise.resolve(true);
@@ -766,7 +768,7 @@
         }
       }
     });
-    } catch (e) { window.__ytErr = String(e && e.message || e); toast('음악 준비 실패: ' + (e && e.message || e)); }
+    } catch (e) { toast('음악을 불러오지 못했어요. 잠시 뒤 다시 해 보세요.'); }
   }
 
   function musicStop() {
@@ -1004,8 +1006,8 @@
 
     // 바탕
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    const grad = g.createLinearGradient(0, 0, W, H * 0.55);
-    grad.addColorStop(0, '#fff4ef'); grad.addColorStop(1, '#ffffff');
+    const grad = g.createLinearGradient(0, 0, 0, H * 0.62);
+    grad.addColorStop(0, '#fff2ec'); grad.addColorStop(0.55, '#fff9f6'); grad.addColorStop(1, '#ffffff');
     g.fillStyle = grad; g.fillRect(0, 0, W, H * 0.62);
 
     const P = 80;
@@ -1107,7 +1109,7 @@
     const cv = drawResultCard(rec);
     const url = cv.toDataURL('image/png');
     cv.toBlob((blob) => {
-      const file = new File([blob], `심장ON-${new Date(rec.start).toISOString().slice(0, 10)}.png`, { type: 'image/png' });
+      const file = new File([blob], `심장ON-${localDateKey(rec.start)}.png`, { type: 'image/png' });
       const canShare = navigator.canShare && navigator.canShare({ files: [file] });
       showModal({
         title: '기록을 저장했어요',
