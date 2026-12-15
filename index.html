@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>런기록 — 달리기 기록</title>
+<meta name="description" content="달리는 동안 지도에 경로가 그려지고, 1킬로미터마다 음성으로 알려 주는 달리기 기록 앱입니다.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="런기록">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./favicon-32.png" sizes="32x32">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ── 달리기 ─────────────────────────────────────────────── -->
+  <section id="view-run" class="view on">
+    <div class="mapwrap">
+      <div id="map"><div class="map-fallback" id="mapFallback" hidden>
+        <p>지도를 불러오지 못했어요.<br>거리·페이스 기록은 그대로 됩니다.</p>
+        <button class="btn-ghost" id="mapRetry">지도 다시 불러오기</button>
+      </div></div>
+
+      <div class="mapchips">
+        <div class="chip chip-status" id="statusChip"><span class="dot"></span><span id="statusText">준비</span></div>
+        <div class="chip chip-acc" id="accChip" hidden>GPS 약함</div>
+      </div>
+
+      <button class="mapbtn" id="recenter" title="현재 위치로" aria-label="현재 위치로">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>
+      </button>
+    </div>
+
+    <div class="panel">
+      <div class="distrow">
+        <div class="dist"><b id="dist">0.00</b><i>km</i></div>
+        <div class="toggles">
+          <button class="tg on" id="tgVoice" title="1km 음성 안내" aria-label="음성 안내">
+            <svg class="ic-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+            <svg class="ic-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>
+          </button>
+          <button class="tg on" id="tgVib" title="진동" aria-label="진동">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="6" width="6" height="12" rx="1.6"/><path d="M5.5 9v6M2.5 10.5v3M18.5 9v6M21.5 10.5v3"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="goalbar" id="goalBar" hidden>
+        <div class="gfill"><i id="goalFill"></i></div>
+        <div class="gtxt"><span id="goalText">0.00 / 0.00 km</span><b id="goalPct">0%</b></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span class="k">시간</span><b id="time">00:00</b></div>
+        <div class="stat"><span class="k">평균 페이스</span><b id="pace">—</b></div>
+        <div class="stat"><span class="k">현재 페이스</span><b id="curpace">—</b></div>
+      </div>
+
+      <div class="goalrow" id="goalRow">
+        <span class="glabel">목표</span>
+        <div class="gchips" id="goalChips">
+          <button data-goal="0" class="on">자유</button>
+          <button data-goal="3">3km</button>
+          <button data-goal="5">5km</button>
+          <button data-goal="10">10km</button>
+        </div>
+        <button class="gcustom" id="goalCustom">직접</button>
+      </div>
+
+      <div class="controls" id="controls"></div>
+      <p class="hint" id="hint">달리는 동안 화면이 꺼지지 않게 유지합니다.</p>
+    </div>
+  </section>
+
+  <!-- ── 기록 ──────────────────────────────────────────────── -->
+  <section id="view-log" class="view">
+    <header class="head">
+      <h1>기록</h1>
+      <span class="head-sub" id="logCount"></span>
+    </header>
+    <div class="scroll">
+      <div class="summary" id="summary"></div>
+      <div class="runs" id="runs"></div>
+    </div>
+  </section>
+
+  <!-- ── 기록 상세 ─────────────────────────────────────────── -->
+  <section id="view-detail" class="view">
+    <header class="head">
+      <button class="back" id="detailBack" aria-label="뒤로">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>
+      </button>
+      <h1 id="detailTitle">기록</h1>
+    </header>
+    <div class="scroll">
+      <div class="dmap"><div id="detailMap"></div></div>
+      <div class="dstat" id="detailStats"></div>
+      <div class="goalline" id="detailGoal" hidden></div>
+      <div class="splits" id="detailSplits"></div>
+      <button class="btn-danger" id="deleteBtn">이 기록 삭제</button>
+    </div>
+  </section>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab on" data-view="run">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" transform="translate(0 3)"/><path d="m9 21 2.2-5.4-2.4-2.6.9-4.6 3.2-1.6 2.6 3 2.6 1"/><path d="m13 12.5 1.6 3.3 3.2 1.6"/></svg>
+      <span>달리기</span>
+    </button>
+    <button class="tab" data-view="log">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      <span>기록</span>
+    </button>
+  </nav>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet" id="sheet"></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>
