@@ -1103,12 +1103,12 @@
     if (imgs.filter(Boolean).length < jobs.length * 0.6) return null;
 
     const canFilter = typeof g.filter === 'string';
-    if (canFilter) g.filter = 'grayscale(.45) brightness(1.06) contrast(.95)';
+    if (canFilter) g.filter = 'grayscale(.32) brightness(1.05) contrast(.97)';
     imgs.forEach((im, i) => {
       if (im) g.drawImage(im, jobs[i].tx * TILE_SIZE - left, jobs[i].ty * TILE_SIZE - top);
     });
     if (canFilter) g.filter = 'none';
-    g.fillStyle = 'rgba(255,255,255,.20)';                       // 지도는 살짝 눌러 두고 경로가 튀게
+    g.fillStyle = 'rgba(255,255,255,.14)';                       // 지도는 살짝 눌러 두고 경로가 튀게
     g.fillRect(0, 0, box.w, box.h);
     return { left, top, z };
   }
