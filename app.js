@@ -1100,17 +1100,37 @@
     g.arcTo(x, y, x + w, y, rr); g.closePath();
   }
 
+  const TILE_CACHE = new Map();
   function tileImage(z, x, y, wait) {
-    return new Promise((resolve) => {
+    const key = z + '/' + x + '/' + y;
+    if (TILE_CACHE.has(key)) return TILE_CACHE.get(key);
+    const p = new Promise((resolve) => {
       const im = new Image();
       im.crossOrigin = 'anonymous';         // 캔버스에 그려도 저장이 막히지 않게
       let done = false;
       const fin = (v) => { if (!done) { done = true; resolve(v); } };
-      const t = setTimeout(() => fin(null), wait || 5000);
+      const t = setTimeout(() => fin(null), wait || 6000);
       im.onload = () => { clearTimeout(t); fin(im.naturalWidth ? im : null); };
       im.onerror = () => { clearTimeout(t); fin(null); };
       im.src = TILE_URL(z, x, y);
     });
+    TILE_CACHE.set(key, p);
+    return p;
+  }
+  // 타일 서버에 한꺼번에 몰아치지 않게 조금씩 받는다
+  async function tilePool(jobs, limit) {
+    let i = 0;
+    const workers = [];
+    const n = Math.max(1, Math.min(limit, jobs.length));
+    for (let k = 0; k < n; k++) {
+      workers.push((async () => {
+        while (i < jobs.length) {
+          const j = jobs[i++];
+          j.img = await tileImage(j.z, j.x, j.y);
+        }
+      })());
+    }
+    await Promise.all(workers);
   }
 
   async function drawRouteMap(g, box, pts, C) {
@@ -1162,16 +1182,17 @@
     const jobs = [];
     for (let tx = tx0; tx <= tx1; tx++) {
       for (let ty = ty0; ty <= ty1; ty++) {
-        jobs.push({ tx, ty, p: tileImage(z, ((tx % n) + n) % n, ty) });
+        jobs.push({ tx, ty, z, x: ((tx % n) + n) % n, y: ty, img: null });
       }
     }
-    const imgs = await Promise.all(jobs.map((j) => j.p));
-    if (imgs.filter(Boolean).length < jobs.length * 0.6) return null;
+    await tilePool(jobs, 6);
+    const got = jobs.filter((j) => j.img).length;
+    if (!got || got < jobs.length * 0.35) return null;
 
     const canFilter = typeof g.filter === 'string';
     if (canFilter) g.filter = 'grayscale(.55) sepia(.25) brightness(1.04) contrast(.95)';
-    imgs.forEach((im, i) => {
-      if (im) g.drawImage(im, jobs[i].tx * TILE_SIZE - left, jobs[i].ty * TILE_SIZE - top);
+    jobs.forEach((j) => {
+      if (j.img) g.drawImage(j.img, j.tx * TILE_SIZE - left, j.ty * TILE_SIZE - top);
     });
     if (canFilter) g.filter = 'none';
     g.fillStyle = 'rgba(250,244,232,.22)';                       // 지도는 살짝 눌러 두고 경로가 튀게
