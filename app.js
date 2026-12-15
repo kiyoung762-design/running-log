@@ -1109,7 +1109,7 @@
       im.crossOrigin = 'anonymous';         // 캔버스에 그려도 저장이 막히지 않게
       let done = false;
       const fin = (v) => { if (!done) { done = true; resolve(v); } };
-      const t = setTimeout(() => fin(null), wait || 6000);
+      const t = setTimeout(() => fin(null), wait || 9000);
       im.onload = () => { clearTimeout(t); fin(im.naturalWidth ? im : null); };
       im.onerror = () => { clearTimeout(t); fin(null); };
       im.src = TILE_URL(z, x, y);
@@ -1185,9 +1185,10 @@
         jobs.push({ tx, ty, z, x: ((tx % n) + n) % n, y: ty, img: null });
       }
     }
-    await tilePool(jobs, 6);
+    // 느린 회선에서도 결과지가 끝없이 기다리지 않게: 11초까지만 모으고 온 만큼만 쓴다
+    await Promise.race([tilePool(jobs, 6), new Promise((res) => setTimeout(res, 11000))]);
     const got = jobs.filter((j) => j.img).length;
-    if (!got || got < jobs.length * 0.35) return null;
+    if (!got) return null;
 
     const canFilter = typeof g.filter === 'string';
     if (canFilter) g.filter = 'grayscale(.55) sepia(.25) brightness(1.04) contrast(.95)';
