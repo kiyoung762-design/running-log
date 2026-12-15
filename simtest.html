@@ -17,6 +17,13 @@
 <script>
 const f = document.getElementById('f');
 f.addEventListener('load', () => { try { install(f.contentWindow); } catch (e) { mlog('inject fail: ' + e.message); } });
+/* 이미 load가 끝난 경우(캐시) */
+setTimeout(() => {
+  try {
+    const w = f.contentWindow;
+    if (w && w.document.readyState === 'complete' && !w.__route) install(w);
+  } catch (e) { mlog('inject2 fail: ' + e.message); }
+}, 1200);
 
 function mlog(t){ const d=document.createElement('div'); d.className='s'; d.textContent=t; document.getElementById('mLog').appendChild(d); }
 
