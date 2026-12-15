@@ -1,4 +1,4 @@
-/* 런기록 — 달리기 기록 앱
+/* 오늘도 심장 ON — 달리기 기록 앱
    · 달리는 동안 지도에 현재 위치와 경로를 실시간으로 그린다
    · 1km마다, 목표 절반·완주 때 음성으로 알려 준다
    · 유튜브 음악을 틀어 두고, 안내 음성 동안 볼륨을 낮춘다 */
@@ -1005,23 +1005,28 @@
     g.fillStyle = grad; g.fillRect(0, 0, W, H * 0.62);
 
     const P = 80;
-    // 머리글
-    g.fillStyle = INK; g.font = F(700, 40); g.textBaseline = 'alphabetic';
-    g.fillText('런기록', P, 120);
-    g.fillStyle = ACC; g.fillRect(P + 152, 92, 10, 10);
+    // 머리글 — 오늘도(작게) / 심장 ON(크게)
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = SUB; g.font = F(600, 27);
+    g.fillText('오늘도', P, 96);
+    g.fillStyle = INK; g.font = F(800, 56);
+    g.fillText('심장 ON', P, 156);
+    const logW = g.measureText('심장 ON').width;
+    g.fillStyle = ACC; g.fillRect(P + logW + 14, 112, 13, 13);
+
     const d = new Date(rec.start);
     const dateStr = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}요일`;
     g.fillStyle = SUB; g.font = F(500, 30); g.textAlign = 'right';
-    g.fillText(dateStr, W - P, 118);
+    g.fillText(dateStr, W - P, 122);
     g.textAlign = 'left';
 
     // 거리
     const distStr = (rec.dist / 1000).toFixed(2);
     g.fillStyle = INK; g.font = F(800, 230);
     const distW = g.measureText(distStr).width;
-    g.fillText(distStr, P - 6, 400);
+    g.fillText(distStr, P - 6, 420);
     g.fillStyle = SUB; g.font = F(700, 54);
-    g.fillText('km', P + distW + 6, 400);
+    g.fillText('km', P + distW + 6, 420);
 
     // 세 지표
     const pace = rec.dist ? (rec.moving / 1000) / (rec.dist / 1000) : null;
@@ -1088,7 +1093,7 @@
     g.fillText(goalTxt + '달린 기록', P, H - 62);
     g.textAlign = 'right';
     g.fillStyle = INK; g.font = F(700, 28);
-    g.fillText('런기록', W - P, H - 62);
+    g.fillText('오늘도 심장 ON', W - P, H - 62);
     g.textAlign = 'left';
 
     return cv;
@@ -1098,7 +1103,7 @@
     const cv = drawResultCard(rec);
     const url = cv.toDataURL('image/png');
     cv.toBlob((blob) => {
-      const file = new File([blob], `런기록-${new Date(rec.start).toISOString().slice(0, 10)}.png`, { type: 'image/png' });
+      const file = new File([blob], `심장ON-${new Date(rec.start).toISOString().slice(0, 10)}.png`, { type: 'image/png' });
       const canShare = navigator.canShare && navigator.canShare({ files: [file] });
       showModal({
         title: '기록을 저장했어요',
@@ -1129,7 +1134,7 @@
 
   async function shareFile(file, rec) {
     try {
-      await navigator.share({ files: [file], title: '런기록 결과지', text: `${fmtDist(rec.dist)}km · ${fmtClock(rec.elapsed)}` });
+      await navigator.share({ files: [file], title: '오늘도 심장 ON 결과지', text: `${fmtDist(rec.dist)}km · ${fmtClock(rec.elapsed)}` });
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       downloadFile(file, rec);

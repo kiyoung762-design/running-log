@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>런기록 — 달리기 기록</title>
+<title>오늘도 심장 ON — 달리기 기록</title>
 <meta name="description" content="달리는 동안 지도에 경로가 그려지고, 1km마다 음성으로 알려 주는 달리기 기록 앱입니다.">
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="런기록">
+<meta name="apple-mobile-web-app-title" content="심장 ON">
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./app.css?v=4">
 </head>
 <body>
 <div id="app">
@@ -89,7 +89,7 @@
   <!-- ── 기록 ──────────────────────────────────────────────── -->
   <section id="view-log" class="view">
     <header class="head">
-      <h1>기록</h1>
+      <div class="brand"><span class="b1">오늘도</span><span class="b2">심장 ON</span></div>
       <span class="head-sub" id="logCount"></span>
       <button class="headbtn" id="openSettings" aria-label="설정">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H2.8a2 2 0 1 1 0-4H3a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.6V4.4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -159,7 +159,7 @@
       <div class="card">
         <p class="fine" style="margin:0">위치 기록은 브라우저 위치 기능을 씁니다. 화면을 끄거나 다른 앱으로 오래 전환하면 기록이 끊길 수 있고, 그때는 다음에 앱을 열면 이어서 달릴 수 있어요. 기록은 이 기기 안에만 저장됩니다.</p>
       </div>
-      <p class="version">런기록 · ver <span id="ver">1</span></p>
+      <p class="version">오늘도 심장 ON · ver <span id="ver">1</span></p>
     </div>
   </section>
 
@@ -201,6 +201,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="./app.js"></script>
+<script src="./app.js?v=4"></script>
 </body>
 </html>
