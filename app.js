@@ -732,6 +732,7 @@
 
     const vars = { autoplay: 1, controls: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin };
     if (kind === 'list') { vars.listType = 'playlist'; vars.list = id; } else { vars.videoId = id; }
+    try {
     YT.player = new YT.Player('ytPlayer', {
       host: 'https://www.youtube-nocookie.com',
       width: '100%', height: '100%',
@@ -765,6 +766,7 @@
         }
       }
     });
+    } catch (e) { window.__ytErr = String(e && e.message || e); toast('음악 준비 실패: ' + (e && e.message || e)); }
   }
 
   function musicStop() {
