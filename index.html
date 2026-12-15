@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css?v=15">
+<link rel="stylesheet" href="./app.css?v=16">
 </head>
 <body>
 <div id="app">
@@ -56,6 +56,8 @@
     </div>
 
     <div class="panel">
+      <div class="homestrip" id="homeStrip" hidden></div>
+
       <!-- 디지털 시계판: 거리 · 시간(1/100초) · 페이스 -->
       <div class="clock" id="clockPanel">
         <div class="clockrow top">
@@ -107,7 +109,9 @@
       </button>
     </header>
     <div class="scroll">
+      <div class="streak" id="streakCard"></div>
       <div class="summary" id="summary"></div>
+      <div class="badgebox" id="badgeBox"></div>
       <div class="bodyline" id="bodyLine" hidden></div>
       <div class="runs" id="runs"></div>
     </div>
@@ -212,6 +216,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="./app.js?v=15"></script>
+<script src="./app.js?v=16"></script>
 </body>
 </html>

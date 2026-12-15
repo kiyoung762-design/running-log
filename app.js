@@ -12,6 +12,8 @@
   const LS_SET = 'runlog.settings.v1';
   const LS_PROFILE = 'runlog.profile.v1';
   const LS_BODY = 'runlog.body.v1';
+  const LS_BADGES = 'runlog.badges.v1';
+  const LS_WX = 'runlog.weather.v1';
   const VERSION = '1.0';
   const DEFAULT_CENTER = { lat: 35.1547, lng: 126.8530 };   // 광주
   const ACC_MAX = 45;      // m — 이보다 부정확한 위치는 경로에 넣지 않는다
@@ -573,8 +575,11 @@
       pts: S.pts.map((p) => [+p[0].toFixed(6), +p[1].toFixed(6), Math.round(p[2])])
     };
     const runs = getRuns(); runs.push(rec); setRuns(runs);
+    rec.newBadges = checkBadges();
     stopWatch(); releaseWake(); clearActive();
     resetRun(); renderControls(); renderNumbers(); setStatusChip(); updateWakeHint();
+    renderStreak(); renderBadgeBox();
+    loadWeather(false);
     const goalOk = (rec.goal > 0 && rec.dist >= rec.goal * 1000) || !!(rec.dest && rec.dest.arrived);
     speak(`수고하셨어요. ${(rec.dist / 1000).toFixed(2)}킬로미터, ${spokenTime(rec.moving)} 기록했어요.` +
       (goalOk ? ` 목표 ${kmText(rec.goal)}킬로미터 달성했어요.` : ''));
@@ -912,6 +917,7 @@
     });
 
     $('#logCount').textContent = runs.length ? `${runs.length}회` : '';
+    renderStreak(); renderBadgeBox();
     $('#summary').innerHTML = `
       <div class="sumbox accent"><span class="k">이번 주</span><b>${fmtDist(wD)}<i>km</i></b>
         <span class="sub">${wN}회 · ${wK.toLocaleString('ko-KR')}kcal</span></div>
@@ -1291,7 +1297,8 @@
   async function showResult(rec) {
     if (showResult._busy) return;
     showResult._busy = true;
-    toast('결과지를 만들고 있어요');
+    if (rec.newBadges && rec.newBadges.length) toast('새 배지 · ' + rec.newBadges[0]);
+    else toast('결과지를 만들고 있어요');
     let cv = null;
     try { cv = await drawResultCard(rec); } catch (e) { cv = null; }
     showResult._busy = false;
@@ -1302,7 +1309,8 @@
       const canShare = navigator.canShare && navigator.canShare({ files: [file] });
       showModal({
         title: '기록을 저장했어요',
-        body: '결과지를 이미지로 남겨 보세요.',
+        body: '결과지를 이미지로 남겨 보세요.'
+          + (rec.newBadges && rec.newBadges.length ? ` 새 배지: ${rec.newBadges.join(' · ')}` : ''),
         html: `<img class="resultcard" src="${url}" alt="결과지">`,
         buttons: [
           canShare
@@ -1594,6 +1602,185 @@
     });
   }
 
+  /* ── 스트릭 · 배지 ─────────────────────────────────────── */
+  const BADGES = [
+    { id: 'first', name: '첫 발걸음', desc: '첫 러닝을 저장했어요', test: (s) => s.n >= 1 },
+    { id: 'd5', name: '5km 돌파', desc: '한 번에 5km를 달렸어요', test: (s) => s.best >= 5000 },
+    { id: 'd10', name: '10km 돌파', desc: '한 번에 10km를 달렸어요', test: (s) => s.best >= 10000 },
+    { id: 's3', name: '3일 연속', desc: '3일 내리 달렸어요', test: (s) => s.streak >= 3 },
+    { id: 's7', name: '일주일 개근', desc: '7일 내리 달렸어요', test: (s) => s.streak >= 7 },
+    { id: 's30', name: '한 달 개근', desc: '30일 내리 달렸어요', test: (s) => s.streak >= 30 },
+    { id: 'k50', name: '누적 50km', desc: '모두 합쳐 50km를 넘겼어요', test: (s) => s.total >= 50000 },
+    { id: 'k100', name: '누적 100km', desc: '모두 합쳐 100km를 넘겼어요', test: (s) => s.total >= 100000 }
+  ];
+
+  function runDays(runs) {
+    const set = {};
+    runs.forEach((r) => { set[localDateKey(r.start)] = true; });
+    return set;
+  }
+  function streakInfo(runs) {
+    const days = runDays(runs || getRuns());
+    const key = (d) => localDateKey(d.getTime());
+    const cur = new Date();
+    const today = key(cur);
+    const ranToday = !!days[today];
+    if (!ranToday) cur.setDate(cur.getDate() - 1);
+    let n = 0;
+    while (days[key(cur)]) { n++; cur.setDate(cur.getDate() - 1); }
+    return { streak: n, ranToday, pendingToday: !ranToday && n > 0 };
+  }
+  function runStats(runs) {
+    const list = runs || getRuns();
+    let total = 0, best = 0;
+    list.forEach((r) => { total += r.dist || 0; if ((r.dist || 0) > best) best = r.dist || 0; });
+    const st = streakInfo(list);
+    return { n: list.length, total, best, streak: st.streak, ranToday: st.ranToday, pendingToday: st.pendingToday };
+  }
+  function earnedBadges(stats) {
+    return BADGES.filter((b) => { try { return b.test(stats); } catch (e) { return false; } }).map((b) => b.id);
+  }
+  function savedBadges() {
+    const v = read(LS_BADGES, []);
+    return Array.isArray(v) ? v : [];
+  }
+  function checkBadges() {
+    const stats = runStats();
+    const got = earnedBadges(stats);
+    const have = savedBadges();
+    const fresh = got.filter((id) => have.indexOf(id) < 0);
+    if (fresh.length) {
+      const stamp = localDateKey(Date.now());
+      write(LS_BADGES, have.concat(fresh.map((id) => ({ id, at: stamp }))));
+    }
+    return fresh.map((id) => (BADGES.find((b) => b.id === id) || {}).name).filter(Boolean);
+  }
+  function openBadges() {
+    const have = savedBadges().map((b) => b.id);
+    const rows = BADGES.map((b) => {
+      const ok = have.indexOf(b.id) >= 0;
+      return `<div class="brow2${ok ? ' got' : ''}">
+        <span class="bmark">${ok ? '★' : '☆'}</span>
+        <span class="btxt"><b>${b.name}</b><i>${b.desc}</i></span>
+      </div>`;
+    }).join('');
+    showModal({
+      title: '배지함',
+      body: `${have.length} / ${BADGES.length} 개를 모았어요.`,
+      html: `<div class="brows">${rows}</div>`,
+      buttons: [{ label: '닫기', cls: 'btn-soft', onClick: closeModal }]
+    });
+  }
+  function renderStreak() {
+    const box = $('#streakCard');
+    if (!box) return;
+    const st = streakInfo();
+    if (!st.streak) {
+      box.innerHTML = `<span class="fl">오늘</span><b>첫 기록을 남겨 보세요</b><i>달리면 하루부터 쌓입니다</i>`;
+      return;
+    }
+    box.innerHTML = `<span class="fl">🔥</span><b>${st.streak}일 연속</b>` +
+      `<i>${st.pendingToday ? `오늘 뛰면 ${st.streak + 1}일!` : '오늘도 채웠어요'}</i>`;
+  }
+  function renderBadgeBox() {
+    const box = $('#badgeBox');
+    if (!box) return;
+    const stats = runStats();
+    const got = earnedBadges(stats);
+    const chips = BADGES.map((b) => `<span class="bchip${got.indexOf(b.id) >= 0 ? ' got' : ''}">${b.name}</span>`).join('');
+    box.innerHTML = `<div class="bhead"><span class="sect" style="margin:0">배지 ${got.length}/${BADGES.length}</span>
+      <button class="blink" id="openBadges">배지함</button></div>
+      <div class="bchips">${chips}</div>`;
+    const btn = $('#openBadges');
+    if (btn) btn.onclick = openBadges;
+  }
+
+  /* ── 오늘 날씨 (open-meteo, 키 없이) ──────────────────── */
+  const WX_TEXT = (c) => {
+    if (c === 0) return ['맑음', '뛰기 좋아요'];
+    if (c <= 2) return ['대체로 맑음', '뛰기 좋아요'];
+    if (c === 3) return ['흐림', '뛰기 괜찮아요'];
+    if (c === 45 || c === 48) return ['안개', '안전하게 뛰세요'];
+    if (c >= 51 && c <= 57) return ['이슬비', '미끄러움 조심'];
+    if (c >= 61 && c <= 67) return ['비', '비 조심하세요'];
+    if (c >= 71 && c <= 77) return ['눈', '눈길 조심'];
+    if (c >= 80 && c <= 82) return ['소나기', '소나기 조심'];
+    if (c === 85 || c === 86) return ['눈', '눈길 조심'];
+    if (c >= 95) return ['천둥번개', '실내 운동을 권해요'];
+    return ['', '오늘도 뛰어 볼까요'];
+  };
+  const PM_GRADE = (v) => (v == null ? null : v <= 15 ? '좋음' : v <= 35 ? '보통' : v <= 75 ? '나쁨' : '매우 나쁨');
+
+  function wxPlace() {
+    const p = getRuns()[0];
+    if (S.lastFix) return { lat: S.lastFix[0], lng: S.lastFix[1] };
+    return lastKnownCenter();
+  }
+  async function fetchWeather() {
+    const c = wxPlace();
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}`
+      + '&current=temperature_2m,apparent_temperature,weather_code&hourly=precipitation_probability&forecast_days=1&timezone=auto';
+    const r = await fetch(u, { cache: 'no-store' });
+    const j = await r.json();
+    const cur = j.current || {};
+    let rain = null;
+    try {
+      const times = (j.hourly && j.hourly.time) || [], probs = (j.hourly && j.hourly.precipitation_probability) || [];
+      const nowIso = (cur.time || new Date().toISOString()).slice(0, 13);
+      let i = times.findIndex((t) => String(t).slice(0, 13) === nowIso);
+      if (i < 0) i = 0;
+      const next = probs.slice(i, i + 3).filter((v) => v != null);
+      if (next.length) rain = Math.max.apply(null, next);
+    } catch (e) { }
+    return { at: Date.now(), temp: cur.temperature_2m, feel: cur.apparent_temperature, code: cur.weather_code, rain };
+  }
+  async function fetchAir() {
+    const c = wxPlace();
+    const u = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}&current=pm10,pm2_5&timezone=auto`;
+    const r = await fetch(u, { cache: 'no-store' });
+    const j = await r.json();
+    const cur = j.current || {};
+    return { pm10: cur.pm10, pm25: cur.pm2_5 };
+  }
+  function renderStrip(wx, air) {
+    const box = $('#homeStrip');
+    if (!box) return;
+    const st = streakInfo();
+    const bits = [];
+    if (wx) {
+      const [sky, advice] = WX_TEXT(wx.code);
+      bits.push(`<span class="t"><b>${Math.round(wx.temp)}°</b> ${sky}</span>`);
+      bits.push(`<span class="a">${advice}</span>`);
+      const extra = [];
+      if (wx.rain != null && wx.rain >= 30) extra.push(`비 ${wx.rain}%`);
+      else if (wx.rain != null) extra.push(`비 ${wx.rain}%`);
+      if (air && air.pm25 != null) extra.push(`미세먼지 ${PM_GRADE(air.pm25)}`);
+      if (wx.temp >= 30) extra.push('더워요 · 물 챙기세요');
+      if (wx.temp <= 0) extra.push('추워요 · 장갑 챙기세요');
+      if (extra.length) bits.push(`<span class="d">${extra.join(' · ')}</span>`);
+    }
+    if (st.streak) bits.push(`<span class="s">🔥 ${st.streak}일 연속${st.pendingToday ? ` · 오늘 뛰면 ${st.streak + 1}일` : ''}</span>`);
+    box.innerHTML = bits.join('');
+    box.hidden = !bits.length;
+  }
+  async function loadWeather(force) {
+    const cached = read(LS_WX, null);
+    if (!force && cached && cached.at && Date.now() - cached.at < 30 * 60 * 1000) {
+      renderStrip(cached.wx, cached.air);
+      return;
+    }
+    try {
+      const wx = await fetchWeather();
+      let air = null;
+      try { air = await fetchAir(); } catch (e) { air = null; }
+      write(LS_WX, { at: Date.now(), wx, air });
+      renderStrip(wx, air);
+    } catch (e) {
+      if (cached) renderStrip(cached.wx, cached.air);
+      else renderStrip(null, null);
+    }
+  }
+
   /* ── 목적지 러닝 ────────────────────────────────────────── */
   const ARRIVE_M = 50;
   const DIR8 = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
@@ -1758,6 +1945,7 @@
     }
     initMap();
     renderLog();
+    loadWeather(false);
     maybeOnboard();
 
     if (navigator.permissions && navigator.permissions.query) {
