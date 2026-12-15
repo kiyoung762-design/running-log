@@ -104,7 +104,7 @@ input{ font-family:inherit; }
 .dist{ display:flex; align-items:baseline; gap:6px; min-width:0; }
 .dist b{
   font-family:'DSEG7', ui-monospace, monospace; font-weight:700;
-  font-size:clamp(44px,13.2vw,56px); line-height:.94; letter-spacing:.06em; color:#39ff88;
+  font-size:clamp(44px,13.2vw,56px); line-height:.94; letter-spacing:.10em; color:#39ff88;
   text-shadow:0 0 12px rgba(57,255,136,.45), 0 0 2px rgba(57,255,136,.85);
 }
 .dist i{ font-style:normal; font-weight:800; font-size:16px; color:#5ecf92; letter-spacing:.02em; }
@@ -116,7 +116,7 @@ input{ font-family:inherit; }
 .clk-label{ font-size:10.5px; font-weight:800; letter-spacing:.10em; color:#7fa992; }
 .tmr{
   font-family:'DSEG7', ui-monospace, monospace; font-weight:700;
-  font-size:clamp(29px,9.4vw,38px); line-height:1; letter-spacing:.10em; color:#39ff88;
+  font-size:clamp(29px,9.4vw,38px); line-height:1; letter-spacing:.16em; color:#39ff88;
   font-variant-numeric:tabular-nums;
   text-shadow:0 0 14px rgba(57,255,136,.5), 0 0 3px rgba(57,255,136,.9);
 }
