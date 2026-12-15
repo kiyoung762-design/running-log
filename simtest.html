@@ -1,15 +1,24 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><title>런기록 시뮬레이션 테스트</title>
-<style>html,body{margin:0;height:100%;background:#e9ebee}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff}</style>
+<html lang="ko"><head><meta charset="utf-8"><title>런기록 시뮬레이션</title>
+<style>
+  html,body{margin:0;height:100%;background:#dfe3e8;font:13px -apple-system,"Malgun Gothic",system-ui}
+  #stage{display:flex;gap:18px;justify-content:center;align-items:flex-start;padding:16px}
+  #phone{width:390px;height:844px;border-radius:22px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.18);background:#fff;flex:0 0 auto}
+  iframe{width:390px;height:844px;border:0;display:block}
+  #mirror{width:300px;background:#fff;border-radius:12px;padding:12px;font-size:12px;line-height:1.6;color:#333;max-height:844px;overflow:auto}
+  #mirror b{color:#111}
+  #mirror .s{border-top:1px solid #eee;padding:4px 0}
+</style>
 </head><body>
-<iframe id="f" src="./index.html"></iframe>
+<div id="stage">
+  <div id="phone"><iframe id="f" src="./index.html"></iframe></div>
+  <div id="mirror"><b>화면 밖 기록</b><div id="mLog"></div></div>
+</div>
 <script>
-/* 앱을 그대로 띄우고, 그 안에서만 위치·시계를 가짜로 바꿔 달리기를 재현한다. */
 const f = document.getElementById('f');
-f.addEventListener('load', () => {
-  const w = f.contentWindow;
-  try { install(w); } catch (e) { document.title = 'inject fail: ' + e.message; }
-});
+f.addEventListener('load', () => { try { install(f.contentWindow); } catch (e) { mlog('inject fail: ' + e.message); } });
+
+function mlog(t){ const d=document.createElement('div'); d.className='s'; d.textContent=t; document.getElementById('mLog').appendChild(d); }
 
 function install(w) {
   const realNow = w.Date.now.bind(w.Date);
@@ -17,7 +26,7 @@ function install(w) {
   w.Date.now = () => realNow() + w.__off;
 
   const base = [35.1547, 126.8530];
-  const dLat = 0.002695, dLng = 0.003296;     // 약 300m
+  const dLat = 0.002695, dLng = 0.003296;     // 한 변 약 300m
   const route = [];
   const N = 18;
   for (let i = 0; i <= N; i++) route.push([base[0], base[1] + dLng * i / N]);
@@ -35,19 +44,28 @@ function install(w) {
     cb({ coords: { latitude: p[0] + j, longitude: p[1] + j, accuracy: 6, speed: 2.8, heading: 90 }, timestamp: w.Date.now() });
   };
   w.navigator.geolocation.watchPosition = function (cb) {
+    if (w.__watch) clearInterval(w.__watch);
     w.__watch = w.setInterval(() => { w.__off += 6000; emit(cb); }, 500);
     emit(cb);
     return 1;
   };
-  w.navigator.geolocation.clearWatch = function () { w.clearInterval(w.__watch); };
+  w.navigator.geolocation.clearWatch = function () { clearInterval(w.__watch); w.__watch = null; };
   w.navigator.geolocation.getCurrentPosition = function (cb) {
     cb({ coords: { latitude: base[0], longitude: base[1], accuracy: 6 }, timestamp: w.Date.now() });
   };
 
   w.__spoken = [];
   const orig = w.speechSynthesis.speak.bind(w.speechSynthesis);
-  w.speechSynthesis.speak = function (u) { w.__spoken.push(u.text); try { orig(u); } catch (e) { } };
-  w.document.title = 'sim ok · ' + route.length + ' pts';
+  w.speechSynthesis.speak = function (u) {
+    w.__spoken.push(u.text);
+    mlog('🔊 ' + u.text);
+    try { orig(u); } catch (e) { }
+  };
+  setInterval(() => {
+    const d = w.document.querySelector('#dist'), t = w.document.querySelector('#time');
+    if (d && t) document.getElementById('mirror').dataset.now = d.textContent + 'km / ' + t.textContent;
+  }, 1000);
+  mlog('시뮬레이션 준비 · ' + route.length + '개 지점');
 }
 </script>
 </body></html>

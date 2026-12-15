@@ -174,11 +174,14 @@
     if (!/^ko(-|$)/.test(lang)) return -1;
     const n = vName(v);
     let s = 20;
-    if (/google/.test(n)) s += 60;
-    if (/yuna|유나/.test(n)) s += 25;
+    if (/google/.test(n)) s += 60;                                    // 크롬 한국어(여성)
+    if (/yuna|유나/.test(n)) s += 55;                                   // iOS 유나(여성)
+    if (/heami|희미|sunhi|선희|jimin|지민/.test(n)) s += 45;              // 마이크로소프트·기기 여성
+    if (/female|woman|여성|여자/.test(n)) s += 40;
     if (/samsung|삼성/.test(n)) s += 12;
     if (/natural|neural|premium|enhanced|wavenet|studio|hd/.test(n)) s += 30;
-    if (/espeak|pico|robot|기계/.test(n)) s -= 30;
+    if (/espeak|pico|robot|기계/.test(n)) s -= 40;
+    if (/male|man|남성|남자|injoon|인준|gildong|길동|bongjin|봉진/.test(n)) s -= 55;  // 남성 목소리는 뒤로
     if (lang === 'ko-kr') s += 6;
     if (!v.localService) s += 2;
     return s;
@@ -219,7 +222,7 @@
     const u = new SpeechSynthesisUtterance(text);
     if (v) u.voice = v;
     u.lang = (v && v.lang) || 'ko-KR';
-    u.rate = /google/.test(vName(v)) ? 0.98 : 0.95;
+    u.rate = /google/.test(vName(v)) ? 0.94 : 0.92;   // 차분하게
     u.pitch = 1;
     u.volume = 1;
     u.onstart = () => duck(true);
