@@ -720,8 +720,13 @@
   function renderControls() {
     const c = $('#controls');
     const inRun = S.status !== 'idle';
+    const wasRun = $('#view-run').classList.contains('running');
     $('#view-run').classList.toggle('running', inRun);
     $('.panel').classList.toggle('overlay', inRun);
+    if (wasRun !== inRun && M.ok && M.map) {
+      // 지도 칸 크기가 바뀌었으니 다시 그린다
+      setTimeout(() => { try { M.map.relayout(); } catch (e) { } }, 80);
+    }
     if (S.status === 'idle') {
       c.innerHTML = `<button class="btn btn-primary" id="btnStart">${SVG.play}달리기 시작</button>`;
       $('#btnStart').onclick = startRun;
