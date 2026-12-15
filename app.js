@@ -2265,7 +2265,7 @@
     appId: '1:519286222465:web:b43695aaeace100498a780'
   };
   const RANK_TOP = 50;
-  const RK = { on: false, nick: '', uid: null, week: '', list: null, mine: null, loading: false, err: '' };
+  const RK = { on: false, nick: '', uid: null, week: '', list: null, mine: null, loading: false, q: false, err: '' };
   let FB = null, FBP = null;
   const KST = 9 * 3600 * 1000;
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -2446,7 +2446,7 @@
   }
 
   async function loadRank() {
-    if (RK.loading) return;
+    if (RK.loading) { RK.q = true; return; }
     RK.loading = true;
     RK.err = '';
     paintRankList();
@@ -2475,6 +2475,7 @@
     RK.loading = false;
     paintRank();
     paintRankList();
+    if (RK.q) { RK.q = false; loadRank(); }
   }
 
   async function toggleRank() {
