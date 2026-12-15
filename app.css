@@ -380,6 +380,44 @@ input{ font-family:inherit; }
 .onbmore .onbform{ margin-top:6px; }
 .onbSkip{ display:block; width:100%; margin-top:12px; padding:10px; font-size:12.5px; font-weight:600; color:var(--faint); }
 
+/* ── 전국 랭킹 ─────────────────────────────────────── */
+.rankcard{ background:#fff; border-radius:var(--r); padding:14px 15px; box-shadow:0 0 0 1px var(--line); margin-bottom:12px; }
+.rankcard.join{ background:#fbfbfc; }
+.rankcard.on{ background:linear-gradient(180deg,#fff7f3 0%,#fff 72%); box-shadow:0 0 0 1px rgba(255,77,20,.22); }
+.rankcard .rch{ display:flex; align-items:center; gap:10px; justify-content:space-between; }
+.rankcard .rch b{ display:block; font-size:15.5px; font-weight:800; letter-spacing:-.02em; }
+.rankcard .rcsub{ display:block; margin-top:3px; font-size:12px; font-weight:600; color:var(--sub); }
+.rankcard .rcp{ margin:10px 0 10px; font-size:12.5px; color:var(--sub); line-height:1.6; }
+.rankcard .rcrank{ display:flex; align-items:baseline; gap:8px; margin:14px 2px 2px; }
+.rankcard .rcrank .k{ font-size:12px; font-weight:700; color:var(--sub); }
+.rankcard .rcrank b{ font-size:34px; font-weight:800; letter-spacing:-.04em; font-variant-numeric:tabular-nums; line-height:1; }
+.rankcard .rcrank b i{ font-size:15px; font-style:normal; font-weight:700; color:var(--sub); margin-left:1px; }
+.rankcard .rcpct{ font-size:12px; font-weight:700; color:var(--accent); background:var(--accent-soft); padding:3px 8px; border-radius:999px; }
+.rankcard .rcwait{ font-size:17px; font-weight:700; color:var(--faint); }
+.ranknick{ margin-top:8px; font-size:12.5px; font-weight:700; color:var(--sub); padding:4px 0; }
+.sw{ width:46px; height:27px; border-radius:999px; background:#dfe3e8; position:relative; flex:0 0 auto; transition:background .18s; }
+.sw i{ position:absolute; left:3px; top:3px; width:21px; height:21px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(16,24,40,.28); transition:transform .18s; }
+.sw.on{ background:var(--accent); }
+.sw.on i{ transform:translateX(19px); }
+.ranklist{ display:flex; flex-direction:column; gap:7px; }
+.rankrow{ display:flex; align-items:center; gap:12px; padding:13px 14px; border-radius:14px; background:#fff; box-shadow:0 0 0 1px var(--line); }
+.rankrow .no{ width:24px; text-align:center; font-size:14px; font-weight:800; color:var(--faint); font-variant-numeric:tabular-nums; }
+.rankrow .nm{ flex:1; min-width:0; font-size:14.5px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rankrow .nm .mine{ font-style:normal; font-size:10.5px; font-weight:800; color:#fff; background:var(--accent); border-radius:6px; padding:2px 5px; margin-left:5px; vertical-align:1px; }
+.rankrow .km{ font-size:17px; font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rankrow .km i{ font-size:11.5px; font-style:normal; font-weight:700; color:var(--sub); margin-left:2px; }
+.rankrow.m1 .no{ color:#b7791f; }
+.rankrow.m2 .no{ color:#77828f; }
+.rankrow.m3 .no{ color:#a0622d; }
+.rankrow.me{ background:var(--accent-soft); box-shadow:0 0 0 1.5px rgba(255,77,20,.45); }
+.rankmore{ text-align:center; font-size:11.5px; color:var(--faint); font-weight:600; padding:10px 0 2px; }
+.rankempty{ text-align:center; padding:30px 20px 18px; }
+.rankempty .remoji{ color:var(--accent); background:var(--accent-soft); width:62px; height:62px; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 14px; }
+.rankempty b{ display:block; font-size:17px; font-weight:800; letter-spacing:-.02em; }
+.rankempty span{ display:block; margin:8px 0 16px; font-size:12.5px; color:var(--sub); line-height:1.7; }
+.rankempty button{ margin:0 auto; }
+.goalinput.nick{ font-size:17px; text-align:left; padding:0 14px; font-weight:700; }
+
 @media (max-height:720px){
   .clock{ padding:10px 14px 11px; }
   .dist b{ font-size:clamp(38px,11.6vw,48px); }

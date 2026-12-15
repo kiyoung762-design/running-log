@@ -20,6 +20,7 @@
 - **오늘 날씨**: 현재 위치 기준 기온·날씨·강수확률·미세먼지(open-meteo, 키 필요 없음)를 한 줄로 보여 줍니다. 앱을 열 때만 갱신되며 푸시 알림은 없습니다.
 - **코스**: 지난 기록을 「내 코스」로 저장해 지도에 다시 띄울 수 있고, 광주 실제 장소(풍영정천·상무시민공원·광주천·승촌보·광주호호수생태원)를 추천 목적지로 제공합니다.
 - **주간 리포트**: 일주일이 지난 뒤 앱을 처음 열면 지난주 요약 카드(총 거리·횟수·시간·칼로리·요일 막대·지난주 대비)를 만들어 이미지로 저장할 수 있습니다. 뛴 기록이 없는 주에는 뜨지 않습니다.
+- **전국 랭킹**: 이번 주(월~일, 한국 시간) 누적 거리로 전국 러너와 순위를 겨룹니다. 닉네임을 정하고 참여를 켜면 **닉네임과 이번 주 거리만** 익명으로 올라가고(위치·경로·기록은 올리지 않습니다), 상위 50명과 내 순위·상위 %를 보여 줍니다. 참여를 끄면 올린 기록을 바로 지웁니다. 아직 아무도 없으면 「아직 첫 번째 러너예요!」로 안내합니다.
 - **앱으로 설치**: 홈 화면에 추가하면 전체 화면 앱으로 열립니다.
 
 ## 한계
@@ -28,15 +29,36 @@
 - 지도는 카카오맵 JavaScript SDK를 씁니다. 네트워크가 없으면 지도는 뜨지 않지만 거리 기록은 계속됩니다.
 - 결과지의 지도 배경은 OpenStreetMap 타일(© OpenStreetMap contributors)을 받아 캔버스에 합성합니다. 카카오 정적 지도는 CORS 헤더가 없어 캔버스 저장이 막혀 쓸 수 없었습니다. 타일을 못 받으면 선으로만 그린 경로로 대체됩니다.
 - 날씨·주간 리포트·스트릭은 앱을 열 때 계산합니다. 웹앱이라 아침 푸시 알림은 보낼 수 없습니다(추후 과제).
-- 전국 주간 랭킹(Firebase)은 이번에 넣지 않았습니다. 넣으려면 giyeong-apps Firestore 보안 규칙에 아래 규칙을 추가해야 합니다(다른 앱 규칙은 그대로 두고 덧붙이면 됩니다).
+- 전국 랭킹은 Firebase Firestore(프로젝트 giyeong-apps, 급똥·고기없소·서식왕과 같은 프로젝트)를 씁니다. 앱은 랭킹 화면을 처음 열 때만 Firebase를 내려받고, 익명 로그인으로 참가자를 구분합니다. 같은 기기에서는 익명 uid가 유지되지만, 기기를 바꾸거나 앱 데이터를 지우면 새 참가자로 올라가고 그 주의 지난 항목은 남습니다.
+- 랭킹 거리는 앱이 계산한 이번 주 누적 거리를 그대로 올립니다. 앱을 고쳐 값을 올리는 조작까지는 막지 못하고, 규칙에 두는 상한(2,000km)만 걸러 냅니다. 순위는 참고용으로 봐 주세요.
+- Firestore 보안 규칙에는 아래 블록을 `runlog_board` 용으로 넣어 두었습니다(다른 앱 규칙은 그대로).
   ```
   match /runlog_board/{doc} {
+    function validBody() {
+      return request.resource.data.keys().hasOnly(['nick', 'meters', 'week', 'uid', 'at'])
+      && request.resource.data.nick is string
+      && request.resource.data.nick.size() >= 1
+      && request.resource.data.nick.size() <= 16
+      && request.resource.data.meters is int
+      && request.resource.data.meters >= 0
+      && request.resource.data.meters < 2000000
+      && request.resource.data.week is string
+      && request.resource.data.week.size() == 10
+      && request.resource.data.at is int;
+    }
     allow read: if true;
-    allow create: if request.resource.data.keys().hasOnly(['nick','meters','week','uid','at'])
-      && request.resource.data.nick is string && request.resource.data.nick.size() <= 16
-      && request.resource.data.meters is int && request.resource.data.meters >= 0
-      && request.resource.data.meters < 2000000;
-    allow delete: if false;
+    allow create: if request.auth != null
+    && request.resource.data.uid == request.auth.uid
+    && doc == request.resource.data.uid + '_' + request.resource.data.week
+    && validBody();
+    allow update: if request.auth != null
+    && resource.data.uid == request.auth.uid
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.week == resource.data.week
+    && request.resource.data.meters >= resource.data.meters
+    && validBody();
+    allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
   }
   ```
+  (문서 ID는 `{uid}_{주 시작일}`, 예: `AbC…_2026-12-14`. 이번 주 거리가 줄면 — 기록을 지웠을 때 — 규칙이 수정을 막으므로 앱이 그 문서를 지우고 다시 올립니다.)
 - 음악은 유튜브 임베드라 광고가 재생될 수 있고, 화면이 꺼지면 재생이 멈출 수 있습니다. iOS에서는 임베드 플레이어의 볼륨을 코드로 바꿀 수 없어 자동 볼륨 낮추기가 동작하지 않을 수 있습니다.

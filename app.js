@@ -587,6 +587,7 @@
     const goalOk = (rec.goal > 0 && rec.dist >= rec.goal * 1000) || !!(rec.dest && rec.dest.arrived);
     speak(`수고하셨어요. ${(rec.dist / 1000).toFixed(2)}킬로미터, ${spokenTime(rec.moving)} 기록했어요.` +
       (goalOk ? ` 목표 ${kmText(rec.goal)}킬로미터 달성했어요.` : ''));
+    if (RK.on && getNick()) setTimeout(() => { rankSync(true).catch(() => { }); }, 600);
     return rec;
   }
 
@@ -1571,21 +1572,28 @@
 
   /* ── 탭 ────────────────────────────────────────────────── */
   function showView(name) {
-    ['run', 'log', 'detail', 'settings'].forEach((v) => $('#view-' + v).classList.toggle('on', v === name));
+    ['run', 'log', 'detail', 'settings', 'rank'].forEach((v) => $('#view-' + v).classList.toggle('on', v === name));
     $('#tabbar').hidden = S.status !== 'idle';
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === name));
     if (name === 'log') renderLog();
+    if (name === 'rank') renderRank();
   }
   const openLog = () => showView('log');
 
   /* ── 이벤트 ────────────────────────────────────────────── */
   function bind() {
     document.querySelectorAll('.tab').forEach((t) => {
-      t.onclick = () => { if (t.dataset.view === 'log') openLog(); else showView('run'); };
+      t.onclick = () => {
+        const v = t.dataset.view;
+        if (v === 'log') openLog();
+        else if (v === 'rank') showView('rank');
+        else showView('run');
+      };
     });
     $('#detailBack').onclick = openLog;
     $('#settingsBack').onclick = openLog;
     $('#openSettings').onclick = () => { renderSettings(); showView('settings'); };
+    $('#rankReload').onclick = () => loadRank();
     $('#deleteBtn').onclick = askDelete;
     $('#detailCard').onclick = () => { if (detailRec) showResult(detailRec); };
     $('#detailCourse').onclick = () => { if (detailRec) askSaveCourse(detailRec); };
@@ -2242,12 +2250,302 @@
     updateNeedle(); renderGoal(); setStatusChip();
   }
 
+  /* ── 전국 주간 랭킹 ─────────────────────────────────────── */
+  // 이번 주(월~일) 누적 거리만 익명 로그인으로 올리고, 전국 순위를 읽어 온다.
+  // 위치·경로·기록은 올리지 않는다. 참여를 끄면 올린 기록을 지운다.
+  const LS_NICK = 'runlog.nick.v1';
+  const LS_RANK = 'runlog.rank.v1';
+  const FB_VER = '10.12.2';
+  const FB_CFG = {
+    apiKey: 'AIzaSyCOt6SBU_DNb_3qNi0wrFjXN8BrtZAFRdg',
+    authDomain: 'giyeong-apps.firebaseapp.com',
+    projectId: 'giyeong-apps',
+    storageBucket: 'giyeong-apps.firebasestorage.app',
+    messagingSenderId: '519286222465',
+    appId: '1:519286222465:web:b43695aaeace100498a780'
+  };
+  const RANK_TOP = 50;
+  const RK = { on: false, nick: '', uid: null, week: '', list: null, mine: null, loading: false, err: '' };
+  let FB = null, FBP = null;
+  const KST = 9 * 3600 * 1000;
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const rankEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function getNick() { const v = read(LS_NICK, ''); return typeof v === 'string' ? v.slice(0, 16) : ''; }
+  function setNick(v) { write(LS_NICK, v); RK.nick = v; }
+  function getRankCfg() {
+    const v = read(LS_RANK, {});
+    return { on: !!(v && v.on), uid: (v && v.uid) || null, week: (v && v.week) || '', syncedAt: (v && v.syncedAt) || 0, meters: (v && v.meters) || 0 };
+  }
+  function setRankCfg(p) {
+    const v = Object.assign(getRankCfg(), p);
+    write(LS_RANK, v);
+    RK.on = !!v.on; RK.uid = v.uid; RK.week = v.week || RK.week;
+    return v;
+  }
+
+  // 이번 주는 한국 시간 월요일 00:00 ~ 일요일 24:00. 여행 중이어도 같은 주로 묶인다.
+  function weekKeyOf(ts) {
+    const d = new Date(ts + KST);
+    const back = (d.getUTCDay() + 6) % 7;
+    const mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back));
+    return `${mon.getUTCFullYear()}-${pad2(mon.getUTCMonth() + 1)}-${pad2(mon.getUTCDate())}`;
+  }
+  function weekStartMs(ts) {
+    const [y, mo, da] = weekKeyOf(ts).split('-').map(Number);
+    return Date.UTC(y, mo - 1, da) - KST;
+  }
+  function weekLabel(k) {
+    const [y, mo, da] = k.split('-').map(Number);
+    const a = new Date(Date.UTC(y, mo - 1, da));
+    const b = new Date(a.getTime() + 6 * 86400000);
+    return `${a.getUTCMonth() + 1}.${a.getUTCDate()} ~ ${b.getUTCMonth() + 1}.${b.getUTCDate()}`;
+  }
+  function weeklyMeters(ts) {
+    const ws = weekStartMs(ts || Date.now());
+    return getRuns().reduce((s, r) => (r.start >= ws ? s + (r.dist || 0) : s), 0);
+  }
+
+  /* Firebase는 랭킹 화면을 처음 열 때 내려받는다(앱 첫 화면은 가볍게). */
+  function fbEnsure() {
+    if (FBP) return FBP;
+    FBP = Promise.all([
+      import('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-app.js'),
+      import('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-auth.js'),
+      import('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-firestore.js')
+    ]).then(([appM, authM, dbM]) => {
+      const app = (appM.getApps && appM.getApps().length) ? appM.getApp() : appM.initializeApp(FB_CFG);
+      FB = { app, authM, dbM, auth: authM.getAuth(app), db: dbM.getFirestore(app) };
+      return FB;
+    }).catch((e) => { FBP = null; throw e; });
+    return FBP;
+  }
+  async function fbUid() {
+    const s = await fbEnsure();
+    if (s.auth.currentUser) return s.auth.currentUser.uid;
+    const res = await s.authM.signInAnonymously(s.auth);
+    return res.user.uid;
+  }
+  const withTimeout = (p, ms, msg) => Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(msg || 'timeout')), ms))
+  ]);
+
+  /* 내 이번 주 기록을 올린다(참여 중일 때만). */
+  async function rankSync(silent) {
+    if (!RK.on) return null;
+    const nick = getNick();
+    if (!nick) return null;
+    const s = await fbEnsure();
+    const uid = await fbUid();
+    const wk = weekKeyOf(Date.now());
+    const meters = Math.max(0, Math.round(weeklyMeters()));
+    const cfg = getRankCfg();
+    const ref = s.dbM.doc(s.db, 'runlog_board', uid + '_' + wk);
+    if (cfg.syncedAt && cfg.week === wk && meters < cfg.meters) {
+      // 기록을 지워 이번 주 거리가 줄면 규칙이 수정을 막는다 → 지우고 다시 올린다
+      try { await s.dbM.deleteDoc(ref); } catch (e) { }
+    }
+    await s.dbM.setDoc(ref, { nick: nick.slice(0, 16), meters, week: wk, uid, at: Date.now() });
+    setRankCfg({ uid, week: wk, syncedAt: Date.now(), meters });
+    if (!silent) toast('이번 주 ' + fmtDist(meters) + 'km 올렸어요');
+    return meters;
+  }
+
+  /* 참여를 끄면 올린 기록을 지운다(지울 수 있는 건 본인 기록뿐). */
+  async function rankRemove() {
+    const s = await fbEnsure();
+    const uid = s.auth.currentUser ? s.auth.currentUser.uid : null;
+    if (!uid) return;
+    const wk = weekKeyOf(Date.now());
+    try { await s.dbM.deleteDoc(s.dbM.doc(s.db, 'runlog_board', uid + '_' + wk)); } catch (e) { }
+    setRankCfg({ syncedAt: 0, meters: 0 });
+  }
+
+  /* ── 랭킹 화면 ─────────────────────────────────────────── */
+  function renderRank() {
+    const wk = weekKeyOf(Date.now());
+    RK.week = wk;
+    const we = $('#rankWeek');
+    if (we) we.textContent = weekLabel(wk) + ' · 월~일';
+    paintRank();
+    loadRank();
+  }
+
+  function paintRank() {
+    const hero = $('#rankHero');
+    if (!hero) return;
+    if (!RK.on) {
+      const nick = getNick();
+      hero.innerHTML = `<div class="rankcard join">
+        <div class="rch"><div><b>전국 랭킹에 참여할까요?</b>
+          <span class="rcsub">닉네임과 이번 주 거리만 올라가요</span></div>
+          <button class="sw" id="rankToggle" role="switch" aria-checked="false" aria-label="랭킹 참여"><i></i></button></div>
+        <p class="rcp">위치와 경로, 지난 기록은 올라가지 않아요. 끄면 바로 지워져요.</p>
+        <button class="ranknick" id="rankNickBtn">${nick ? '닉네임 ' + rankEsc(nick) + ' · 바꾸기' : '닉네임 정하기'}</button>
+      </div>`;
+    } else {
+      const nick = rankEsc(getNick() || '러너');
+      const km = fmtDist(weeklyMeters());
+      let rank = '<span class="rcwait">집계 중</span>';
+      let pct = '';
+      if (RK.mine) {
+        rank = `${RK.mine.rank}<i>위</i>`;
+        if (RK.mine.total >= 3) pct = `<span class="rcpct">상위 ${Math.max(1, Math.ceil(RK.mine.rank / RK.mine.total * 100))}%</span>`;
+      } else if (RK.list && RK.list.length && !RK.loading) {
+        rank = '<span class="rcwait">—</span>';
+      }
+      hero.innerHTML = `<div class="rankcard on">
+        <div class="rch"><div><b>${nick}</b><span class="rcsub">이번 주 ${km}km</span></div>
+          <button class="sw on" id="rankToggle" role="switch" aria-checked="true" aria-label="랭킹 참여"><i></i></button></div>
+        <div class="rcrank"><span class="k">내 순위</span><b>${rank}</b>${pct}</div>
+        <button class="ranknick" id="rankNickBtn">닉네임 바꾸기</button>
+      </div>`;
+    }
+    const tg = $('#rankToggle');
+    if (tg) tg.onclick = toggleRank;
+    const nb = $('#rankNickBtn');
+    if (nb) nb.onclick = () => askNickname();
+  }
+
+  function paintRankList() {
+    const box = $('#rankList');
+    if (!box) return;
+    if (RK.err) {
+      box.innerHTML = `<div class="empty">${rankEsc(RK.err)}<br>인터넷 연결을 확인해 주세요.
+        <div><button class="btn-ghost" id="rankRetry">다시 불러오기</button></div></div>`;
+      const b = $('#rankRetry'); if (b) b.onclick = () => loadRank();
+      return;
+    }
+    if (!RK.list) {
+      box.innerHTML = `<div class="empty">전국 순위를 불러오는 중…</div>`;
+      return;
+    }
+    if (!RK.list.length) {
+      box.innerHTML = `<div class="rankempty">
+        <div class="remoji"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H5.5v1.5A3.5 3.5 0 0 0 9 10M16 5h2.5v1.5A3.5 3.5 0 0 1 15 10"/><path d="M12 13v4M8.5 20h7"/></svg></div>
+        <b>아직 첫 번째 러너예요!</b>
+        <span>이번 주 1등의 자리가 비어 있어요.<br>오늘 한 번 달리면 바로 올라가요.</span>
+        <button class="btn-ghost" id="rankGo">달리기 시작</button>
+      </div>`;
+      const b = $('#rankGo'); if (b) b.onclick = () => showView('run');
+      return;
+    }
+    const top = RK.list.slice(0, RANK_TOP);
+    const myUid = RK.mine ? RK.mine.uid : null;
+    box.innerHTML = `<div class="sect">참가자 ${RK.list.length}명</div>` + top.map((p, i) => {
+      const n = i + 1;
+      const cls = 'rankrow' + (n <= 3 ? ' m' + n : '') + (myUid && p.uid === myUid ? ' me' : '');
+      return `<div class="${cls}">
+        <span class="no">${n}</span>
+        <span class="nm">${rankEsc(p.nick)}${myUid && p.uid === myUid ? '<i class="mine">나</i>' : ''}</span>
+        <span class="km">${fmtDist(p.meters)}<i>km</i></span>
+      </div>`;
+    }).join('') +
+      (RK.list.length > RANK_TOP ? `<div class="rankmore">상위 ${RANK_TOP}명까지 보여 드려요</div>` : '');
+  }
+
+  async function loadRank() {
+    if (RK.loading) return;
+    RK.loading = true;
+    RK.err = '';
+    paintRankList();
+    try {
+      const s = await withTimeout(fbEnsure(), 12000);
+      const wk = weekKeyOf(Date.now());
+      const snap = await withTimeout(s.dbM.getDocs(s.dbM.query(
+        s.dbM.collection(s.db, 'runlog_board'),
+        s.dbM.where('week', '==', wk)
+      )), 12000);
+      const arr = [];
+      snap.forEach((d) => {
+        const v = d.data() || {};
+        if (typeof v.nick !== 'string' || typeof v.meters !== 'number') return;
+        arr.push({ uid: v.uid || String(d.id).split('_')[0], nick: v.nick.slice(0, 16), meters: Math.max(0, Math.round(v.meters)) });
+      });
+      arr.sort((a, b) => b.meters - a.meters || a.nick.localeCompare(b.nick, 'ko'));
+      RK.list = arr;
+      const uid = s.auth.currentUser ? s.auth.currentUser.uid : null;
+      RK.uid = uid;
+      const i = uid ? arr.findIndex((x) => x.uid === uid) : -1;
+      RK.mine = i >= 0 ? { rank: i + 1, total: arr.length, uid: arr[i].uid, nick: arr[i].nick, meters: arr[i].meters } : null;
+    } catch (e) {
+      RK.err = '랭킹을 불러오지 못했어요.';
+    }
+    RK.loading = false;
+    paintRank();
+    paintRankList();
+  }
+
+  async function toggleRank() {
+    if (RK.on) {
+      setRankCfg({ on: false });
+      paintRank();
+      paintRankList();
+      try { await rankRemove(); } catch (e) { }
+      toast('랭킹 참여를 껐어요 · 올린 기록을 지웠어요');
+      loadRank();
+      return;
+    }
+    if (!getNick()) { askNickname(() => rankOn()); return; }
+    rankOn();
+  }
+
+  async function rankOn() {
+    setRankCfg({ on: true });
+    paintRank();
+    try {
+      await rankSync(true);
+      toast('이번 주 ' + fmtDist(weeklyMeters()) + 'km로 참여했어요');
+    } catch (e) {
+      toast('랭킹에 올리지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+    }
+    loadRank();
+  }
+
+  function askNickname(done) {
+    const cur = getNick();
+    showModal({
+      title: '랭킹 닉네임',
+      body: '전국 랭킹에 보일 이름이에요. 16자까지, 나중에 바꿀 수 있어요.',
+      html: `<input class="goalinput nick" id="nickInput" type="text" maxlength="16" autocomplete="off" placeholder="예: 광주러너" value="${rankEsc(cur)}">`,
+      buttons: [
+        {
+          label: '저장', cls: 'btn-primary', onClick: () => {
+            const el = $('#nickInput');
+            const v = (el.value || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+            if (!v) { toast('한 글자 이상 적어 주세요'); el.focus(); return; }
+            setNick(v);
+            closeModal();
+            paintRank();
+            if (done) done();
+            else if (RK.on) rankSync(true).then(() => loadRank()).catch(() => toast('닉네임을 올리지 못했어요'));
+          }
+        },
+        { label: '취소', cls: 'btn-soft', onClick: closeModal }
+      ],
+      after: () => {
+        setTimeout(() => {
+          const el = $('#nickInput');
+          if (!el) return;
+          el.focus();
+          el.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); const b = document.querySelector('#sheet .btn-primary'); if (b) b.click(); }
+          });
+        }, 140);
+      }
+    });
+  }
+
   /* ── 시작 ───────────────────────────────────────────────── */
   function boot() {
     loadSetting();
     $('#tgVoice').classList.toggle('on', S.setting.voice);
     $('#tgVib').classList.toggle('on', S.setting.vib);
     bind();
+    const rcfg = getRankCfg();
+    RK.on = rcfg.on; RK.uid = rcfg.uid; RK.nick = getNick();
+    if (RK.on && RK.nick) setTimeout(() => { rankSync(true).catch(() => { }); }, 1600);
     renderControls(); renderNumbers(); setStatusChip(); updateWakeHint(); syncGoalChips();
     if (ttsOk()) {
       refreshVoices();
