@@ -77,6 +77,14 @@
 
   const fmtDist = (m) => (m / 1000).toFixed(2);
 
+  function fmtClockCs(ms) {
+    const t = Math.max(0, ms);
+    const cs = Math.floor(t / 10) % 100;
+    const sec = Math.floor(t / 1000);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return (h ? `${h}:${p(m)}` : p(m)) + `:${p(ss)}.${p(cs)}`;
+  }
   function fmtClock(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
@@ -563,7 +571,7 @@
     $('#dist').textContent = fmtDist(S.dist);
     const el = S.status === 'running' ? Date.now() - S.start
       : (S.elapsedFrozen != null ? S.elapsedFrozen : (S.start ? Date.now() - S.start : 0));
-    $('#time').textContent = fmtClock(el);
+    $('#time').textContent = fmtClockCs(el);
     $('#pace').textContent = S.status === 'idle' ? '—' : fmtPace(avgPaceSec());
     $('#curpace').textContent = S.status === 'running' ? fmtPace(currentPaceSec()) : '—';
     renderKcal();
@@ -632,10 +640,18 @@
 
   function tickLoop(on) {
     if (tickLoop._t) { clearInterval(tickLoop._t); tickLoop._t = null; }
+    if (tickLoop._r) { cancelAnimationFrame(tickLoop._r); tickLoop._r = 0; }
     if (!on) return;
+    // 경과 시간은 1/100초까지 — 매 프레임 갱신해 초침이 부드럽게 흐른다
+    const step = () => {
+      if (S.status !== 'running') { tickLoop._r = 0; return; }
+      $('#time').textContent = fmtClockCs(Date.now() - S.start);
+      tickLoop._r = requestAnimationFrame(step);
+    };
+    tickLoop._r = requestAnimationFrame(step);
+    // 거리·페이스·목표는 1초에 한 번이면 충분하다
     tickLoop._t = setInterval(() => {
       if (S.status === 'running') {
-        $('#time').textContent = fmtClock(Date.now() - S.start);
         $('#pace').textContent = fmtPace(avgPaceSec());
         $('#curpace').textContent = fmtPace(currentPaceSec());
         renderGoal();
@@ -995,8 +1011,172 @@
     }
   }
 
+  /* ── 결과지 지도(OSM 타일 합성) ────────────────────────── */
+  const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  const TILE_SIZE = 256;
+  const TILE_MAX = 18;
+
+  function mercPx(lat, lng, z) {
+    const world = TILE_SIZE * Math.pow(2, z);
+    const la = Math.max(-85.05112878, Math.min(85.05112878, lat));
+    const rad = la * Math.PI / 180;
+    return [
+      (lng + 180) / 360 * world,
+      (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * world
+    ];
+  }
+
+  function roundRect(g, x, y, w, h, rad) {
+    const rr = Math.min(rad, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + rr, y); g.arcTo(x + w, y, x + w, y + h, rr);
+    g.arcTo(x + w, y + h, x, y + h, rr); g.arcTo(x, y + h, x, y, rr);
+    g.arcTo(x, y, x + w, y, rr); g.closePath();
+  }
+
+  function tileImage(z, x, y, wait) {
+    return new Promise((resolve) => {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';         // 캔버스에 그려도 저장이 막히지 않게
+      let done = false;
+      const fin = (v) => { if (!done) { done = true; resolve(v); } };
+      const t = setTimeout(() => fin(null), wait || 5000);
+      im.onload = () => { clearTimeout(t); fin(im.naturalWidth ? im : null); };
+      im.onerror = () => { clearTimeout(t); fin(null); };
+      im.src = TILE_URL(z, x, y);
+    });
+  }
+
+  async function drawRouteMap(g, box, pts, C) {
+    const { x: bx, y: by, w: bw, h: bh, r } = box;
+    g.save();
+    roundRect(g, bx, by, bw, bh, r);
+    g.fillStyle = '#eef1f4'; g.fill();
+    g.clip();
+
+    if (pts.length > 1) {
+      const proj = await paintTileMap(g, box, pts);
+      if (proj) { paintRoute(g, pts, proj, C); drawTileCredit(g, box, C); }
+      else paintRouteArt(g, box, pts, C);      // 지도가 안 되면 기존 라인 아트
+    } else {
+      g.fillStyle = C.FAINT; g.font = C.F(600, 34); g.textAlign = 'center';
+      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
+      g.textAlign = 'left';
+    }
+    g.restore();
+
+    roundRect(g, bx + .5, by + .5, bw - 1, bh - 1, r);
+    g.strokeStyle = 'rgba(17,20,23,.10)'; g.lineWidth = 1.5; g.stroke();
+  }
+
+  async function paintTileMap(g, box, pts) {
+    const pad = 52;
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    pts.forEach((p) => {
+      if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1]; if (p[1] > maxLng) maxLng = p[1];
+    });
+    const [ax, ay] = mercPx(maxLat, minLng, TILE_MAX);
+    const [bx2, by2] = mercPx(minLat, maxLng, TILE_MAX);
+    const spanX = Math.max(1, bx2 - ax), spanY = Math.max(1, by2 - ay);
+    const fit = Math.min((box.w - pad * 2) / spanX, (box.h - pad * 2) / spanY);
+    let z = Math.floor(TILE_MAX + Math.log(fit) / Math.LN2);
+    z = Math.max(12, Math.min(TILE_MAX, z));
+
+    const [x0, y0] = mercPx(maxLat, minLng, z);
+    const [x1, y1] = mercPx(minLat, maxLng, z);
+    const left = (x0 + x1) / 2 - box.w / 2;
+    const top = (y0 + y1) / 2 - box.h / 2;
+
+    const tx0 = Math.floor(left / TILE_SIZE), tx1 = Math.floor((left + box.w) / TILE_SIZE);
+    const ty0 = Math.floor(top / TILE_SIZE), ty1 = Math.floor((top + box.h) / TILE_SIZE);
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 30) return null;   // 타일을 너무 많이 받지 않는다
+    const n = Math.pow(2, z);
+    const jobs = [];
+    for (let tx = tx0; tx <= tx1; tx++) {
+      for (let ty = ty0; ty <= ty1; ty++) {
+        jobs.push({ tx, ty, p: tileImage(z, ((tx % n) + n) % n, ty) });
+      }
+    }
+    const imgs = await Promise.all(jobs.map((j) => j.p));
+    if (imgs.filter(Boolean).length < jobs.length * 0.6) return null;
+
+    const canFilter = typeof g.filter === 'string';
+    if (canFilter) g.filter = 'grayscale(.45) brightness(1.06) contrast(.95)';
+    imgs.forEach((im, i) => {
+      if (im) g.drawImage(im, jobs[i].tx * TILE_SIZE - left, jobs[i].ty * TILE_SIZE - top);
+    });
+    if (canFilter) g.filter = 'none';
+    g.fillStyle = 'rgba(255,255,255,.20)';                       // 지도는 살짝 눌러 두고 경로가 튀게
+    g.fillRect(box.x, box.y, box.w, box.h);
+    return { left, top, z };
+  }
+
+  function paintRoute(g, pts, proj, C) {
+    const path = pts.map((p) => {
+      const [px, py] = mercPx(p[0], p[1], proj.z);
+      return [px - proj.left, py - proj.top];
+    });
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    g.strokeStyle = 'rgba(255,255,255,.96)'; g.lineWidth = 26;
+    g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+    g.strokeStyle = C.ACC; g.lineWidth = 12;
+    g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+
+    const s0 = path[0], e0 = path[path.length - 1];
+    g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = C.INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+  }
+
+  function drawTileCredit(g, box, C) {
+    const x = box.x + box.w - 20, y = box.y + box.h - 18;
+    g.font = C.F(600, 19); g.textAlign = 'right';
+    g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.9)';
+    g.strokeText('© OpenStreetMap', x, y);
+    g.fillStyle = 'rgba(60,72,84,.85)';
+    g.fillText('© OpenStreetMap', x, y);
+    g.textAlign = 'left';
+  }
+
+  // 지도가 없을 때의 기존 라인 아트
+  function paintRouteArt(g, box, pts, C) {
+    const { x: bx, y: by, w: bw, h: bh } = box;
+    g.fillStyle = '#f6f7f9'; g.fillRect(bx, by, bw, bh);
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    pts.forEach((p) => {
+      if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1]; if (p[1] > maxLng) maxLng = p[1];
+    });
+    if (pts.length < 2) {
+      g.fillStyle = C.FAINT; g.font = C.F(600, 34); g.textAlign = 'center';
+      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
+      g.textAlign = 'left';
+      return;
+    }
+    const pad = 62;
+    const spanLat = Math.max(maxLat - minLat, 1e-6), spanLng = Math.max(maxLng - minLng, 1e-6);
+    const k = Math.min((bw - pad * 2) / spanLng, (bh - pad * 2) / spanLat);
+    const offX = bx + (bw - spanLng * k) / 2, offY = by + (bh - spanLat * k) / 2;
+    const XY = (p) => [offX + (p[1] - minLng) * k, offY + (maxLat - p[0]) * k];
+
+    const path = pts.map(XY);
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    g.strokeStyle = '#ffffff'; g.lineWidth = 26;
+    g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+    g.strokeStyle = C.ACC; g.lineWidth = 12;
+    g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+
+    const s0 = path[0], e0 = path[path.length - 1];
+    g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = C.INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+  }
+
   /* ── 결과지 이미지 ─────────────────────────────────────── */
-  function drawResultCard(rec) {
+  async function drawResultCard(rec) {
     const W = 1080, H = 1350;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -1048,50 +1228,9 @@
       x += 330;
     });
 
-    // 경로
+    // 경로 지도 — 실제 지도 타일 위에 달린 길을 얹는다
     const bx = P, by = 640, bw = W - P * 2, bh = 520, r = 44;
-    g.save();
-    const rr = (x0, y0, w0, h0, rad) => {
-      g.beginPath();
-      g.moveTo(x0 + rad, y0); g.arcTo(x0 + w0, y0, x0 + w0, y0 + h0, rad);
-      g.arcTo(x0 + w0, y0 + h0, x0, y0 + h0, rad); g.arcTo(x0, y0 + h0, x0, y0, rad);
-      g.arcTo(x0, y0, x0 + w0, y0, rad); g.closePath();
-    };
-    rr(bx, by, bw, bh, r);
-    g.fillStyle = '#f6f7f9'; g.fill();
-    g.clip();
-
-    const pts = rec.pts || [];
-    if (pts.length > 1) {
-      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-      pts.forEach((p) => {
-        if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
-        if (p[1] < minLng) minLng = p[1]; if (p[1] > maxLng) maxLng = p[1];
-      });
-      const pad = 62;
-      const spanLat = Math.max(maxLat - minLat, 1e-6), spanLng = Math.max(maxLng - minLng, 1e-6);
-      const k = Math.min((bw - pad * 2) / spanLng, (bh - pad * 2) / spanLat);
-      const offX = bx + (bw - spanLng * k) / 2, offY = by + (bh - spanLat * k) / 2;
-      const XY = (p) => [offX + (p[1] - minLng) * k, offY + (maxLat - p[0]) * k];
-
-      const path = pts.map(XY);
-      g.lineJoin = 'round'; g.lineCap = 'round';
-      g.strokeStyle = '#ffffff'; g.lineWidth = 26;
-      g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
-      g.strokeStyle = ACC; g.lineWidth = 12;
-      g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
-
-      const s0 = path[0], e0 = path[path.length - 1];
-      g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
-      g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
-      g.fillStyle = INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
-      g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
-    } else {
-      g.fillStyle = FAINT; g.font = F(600, 34); g.textAlign = 'center';
-      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
-      g.textAlign = 'left';
-    }
-    g.restore();
+    await drawRouteMap(g, { x: bx, y: by, w: bw, h: bh, r }, rec.pts || [], { INK, SUB, FAINT, ACC, F });
 
     // 발치
     g.fillStyle = FAINT; g.font = F(600, 26);
@@ -1105,8 +1244,14 @@
     return cv;
   }
 
-  function showResult(rec) {
-    const cv = drawResultCard(rec);
+  async function showResult(rec) {
+    if (showResult._busy) return;
+    showResult._busy = true;
+    toast('결과지를 만들고 있어요');
+    let cv = null;
+    try { cv = await drawResultCard(rec); } catch (e) { cv = null; }
+    showResult._busy = false;
+    if (!cv) { toast('결과지를 만들지 못했어요'); return; }
     const url = cv.toDataURL('image/png');
     cv.toBlob((blob) => {
       const file = new File([blob], `심장ON-${localDateKey(rec.start)}.png`, { type: 'image/png' });

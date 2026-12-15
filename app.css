@@ -86,27 +86,55 @@ input{ font-family:inherit; }
 .mini > div, .mini iframe{ width:100% !important; height:100% !important; display:block; }
 
 /* ── 달리기 패널 ───────────────────────────────────────── */
-.panel{ flex:0 0 auto; padding:14px 20px calc(10px + var(--safe-b)); border-top:1px solid var(--line); background:#fff; }
-.distrow{ display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
-.dist{ display:flex; align-items:baseline; gap:5px; }
-.dist b{ font-size:64px; line-height:.92; font-weight:800; letter-spacing:-.045em; font-variant-numeric: tabular-nums; }
-.dist i{ font-size:17px; font-style:normal; font-weight:700; color:var(--sub); }
-.rightcol{ display:flex; flex-direction:column; align-items:flex-end; gap:8px; padding-top:4px; }
-.kcal{ font-size:12px; font-weight:600; color:var(--sub); font-variant-numeric: tabular-nums; }
-.kcal b{ font-size:15px; color:var(--ink); font-weight:800; }
-.kcal .base{ color:var(--faint); font-size:10.5px; font-weight:600; }
-.toggles{ display:flex; gap:6px; }
-.tg{ width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:var(--faint); background:var(--soft); }
-.tg.on{ color:var(--accent); background:var(--accent-soft); }
+.panel{ flex:0 0 auto; padding:12px 18px calc(10px + var(--safe-b)); border-top:1px solid var(--line); background:#fff; }
+
+/* ── 디지털 시계판(거리·시간·페이스) ──────────────────── */
+@font-face{
+  font-family:'DSEG7';
+  src:url('./fonts/DSEG7Classic-Bold.woff2') format('woff2');
+  font-weight:700; font-style:normal; font-display:swap;
+}
+.clock{
+  position:relative; padding:12px 16px 13px; border-radius:18px; overflow:hidden;
+  background:radial-gradient(120% 150% at 10% 0%, #17271e 0%, #0c1410 48%, #070c09 100%);
+  box-shadow:inset 0 0 0 1px rgba(72,255,150,.16), 0 8px 22px rgba(8,13,10,.20);
+}
+.clockrow{ display:flex; }
+.clockrow.top{ align-items:baseline; justify-content:space-between; gap:10px; }
+.dist{ display:flex; align-items:baseline; gap:6px; min-width:0; }
+.dist b{
+  font-family:'DSEG7', ui-monospace, monospace; font-weight:700;
+  font-size:clamp(44px,13.2vw,56px); line-height:.94; letter-spacing:.01em; color:#39ff88;
+  text-shadow:0 0 12px rgba(57,255,136,.45), 0 0 2px rgba(57,255,136,.85);
+}
+.dist i{ font-style:normal; font-weight:800; font-size:16px; color:#5ecf92; letter-spacing:.02em; }
+.kcal{ font-size:11.5px; font-weight:700; color:#5f8a71; font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; }
+.kcal b{ font-size:14px; font-weight:800; color:#9fffc4; }
+.kcal .base{ display:block; font-size:9.5px; font-weight:600; color:#4f7a61; }
+.clockrow.mid{ align-items:baseline; gap:9px; margin-top:3px; }
+.clk-label{ font-size:10px; font-weight:800; letter-spacing:.12em; color:#4f7a61; }
+.tmr{
+  font-family:'DSEG7', ui-monospace, monospace; font-weight:700;
+  font-size:clamp(29px,9.4vw,38px); line-height:1; letter-spacing:.015em; color:#39ff88;
+  font-variant-numeric:tabular-nums;
+  text-shadow:0 0 14px rgba(57,255,136,.5), 0 0 3px rgba(57,255,136,.9);
+}
+.prow{ display:flex; gap:12px; margin-top:11px; padding-top:10px; border-top:1px solid rgba(87,201,140,.18); }
+.prow .stat{ flex:1 1 0; min-width:0; }
+.prow .k{ display:block; font-size:10px; font-weight:700; color:#4f7a61; letter-spacing:.04em; margin-bottom:3px; }
+.prow b{ font-size:clamp(20px,6vw,24px); font-weight:800; color:#b6ffd4; letter-spacing:-.01em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+
+/* 음성·진동 토글 — 지도 위 원형 버튼 */
+.tg{
+  width:36px; height:36px; border-radius:50%; pointer-events:auto;
+  display:flex; align-items:center; justify-content:center; color:var(--sub);
+  background:rgba(255,255,255,.95);
+  box-shadow:0 1px 3px rgba(16,24,40,.14), 0 0 0 1px rgba(16,24,40,.05);
+}
+.tg.on{ color:var(--accent); }
 .tg .ic-off{ display:none; }
 .tg:not(.on) .ic-on{ display:none; }
 .tg:not(.on) .ic-off{ display:block; }
-
-.stats{ display:flex; gap:8px; margin:16px 0 14px; }
-.stat{ flex:1 1 0; min-width:0; }
-.stat .k{ display:block; font-size:11.5px; font-weight:600; color:var(--faint); letter-spacing:-.01em; margin-bottom:4px; }
-.stat b{ font-size:21px; font-weight:700; letter-spacing:-.02em; font-variant-numeric: tabular-nums; white-space:nowrap; }
-.stat:nth-child(2) b, .stat:nth-child(3) b{ font-size:19px; }
 
 .controls{ display:flex; gap:10px; }
 .btn{
@@ -284,8 +312,10 @@ input{ font-family:inherit; }
 .onbSkip{ display:block; width:100%; margin-top:12px; padding:10px; font-size:12.5px; font-weight:600; color:var(--faint); }
 
 @media (max-height:720px){
-  .dist b{ font-size:54px; }
-  .stats{ margin:10px 0 10px; }
+  .clock{ padding:10px 14px 11px; }
+  .dist b{ font-size:clamp(38px,11.6vw,48px); }
+  .tmr{ font-size:clamp(25px,8.4vw,32px); }
+  .prow{ margin-top:8px; padding-top:8px; }
   .btn{ height:50px; }
   .mapwrap{ min-height:140px; }
 }
