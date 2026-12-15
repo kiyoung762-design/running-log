@@ -1,6 +1,7 @@
 /* 런기록 — 달리기 기록 앱
-   달리는 동안 지도에 현재 위치와 경로를 실시간으로 그리고,
-   1km 마다 음성으로 거리·시간·평균 페이스를 알려 준다. */
+   · 달리는 동안 지도에 현재 위치와 경로를 실시간으로 그린다
+   · 1km마다, 목표 절반·완주 때 음성으로 알려 준다
+   · 유튜브 음악을 틀어 두고, 안내 음성 동안 볼륨을 낮춘다 */
 'use strict';
 (function () {
 
@@ -9,38 +10,47 @@
   const LS_RUNS = 'runlog.runs.v1';
   const LS_ACTIVE = 'runlog.active.v1';
   const LS_SET = 'runlog.settings.v1';
-  const DEFAULT_CENTER = { lat: 35.1547, lng: 126.8530 };   // 첫 지도 자리(광주)
+  const LS_PROFILE = 'runlog.profile.v1';
+  const LS_BODY = 'runlog.body.v1';
+  const VERSION = '1.0';
+  const DEFAULT_CENTER = { lat: 35.1547, lng: 126.8530 };   // 광주
   const ACC_MAX = 45;      // m — 이보다 부정확한 위치는 경로에 넣지 않는다
-  const SEG_MIN = 1.6;     // m — 이보다 짧은 움직임은 GPS 흔들림으로 본다
-  const SPEED_MAX = 9.5;   // m/s (34 km/h) — 넘으면 순간이동으로 본다
+  const SEG_MIN = 1.6;     // m — 이보다 짧은 움직임은 GPS 흔들림
+  const SPEED_MAX = 9.5;   // m/s (34 km/h) — 넘으면 순간이동
+  const KCAL_PER_KM_KG = 1.036;
 
   const $ = (s) => document.querySelector(s);
+
+  const PLAYLISTS = [
+    { key: 'kpop', name: 'K-POP 러닝', desc: '하우스로 편집한 케이팝 · 1시간', list: 'PLGfUzLHhG38HXBYEuWP6TYVCpZb1srJ9A' },
+    { key: 'mix', name: '러닝 믹스', desc: 'BPM 맞춘 달리기 전용 믹스', list: 'PLx_tr69QV8CBtyV6Sqs8TVpmJO32-3WR8' },
+    { key: 'pop', name: '달리기 팝', desc: '신나는 팝 · 200곡', list: 'PLChOO_ZAB22VP4RVEx2EgbnAU7NvYog-D' },
+    { key: 'techno', name: '180 BPM 테크노', desc: '케이던스 맞추기 좋은 비트', list: 'PLJoqD3AtFQfnrWDXDYZuTgWevwxcXmXsS' }
+  ];
 
   /* ── 상태 ───────────────────────────────────────────────── */
   const S = {
     status: 'idle',      // idle | running | paused
-    start: 0,            // 경과 시간 기준점 (elapsed = now - start)
-    startWall: 0,        // 실제 출발 시각 (기록에 저장)
+    start: 0,            // 경과 시간 기준점
+    startWall: 0,        // 실제 출발 시각
     resumeAt: 0,
     movingMs: 0,
     elapsedFrozen: null,
     dist: 0,
-    pts: [],             // [lat, lng, t(ms from start)]
+    pts: [],
     kmDone: 0,
-    goal: 0,             // 목표 거리(km), 0이면 자유 달리기
+    goal: 0,
     halfDone: false,
     goalDone: false,
     accuracy: null,
     haveFix: false,
     watchId: null,
-    timer: null,
     wake: null,
     wakeOk: null,
     follow: true,
-    setting: { voice: true, vib: true, goal: 0 }
+    setting: { voice: true, vib: true, goal: 0, music: '' }
   };
 
-  /* ── 작은 도구들 ───────────────────────────────────────── */
   const SVG = {
     play: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.4.6 1.3 0 1.7l-9 6.8c-.7.5-1.7 0-1.7-.9z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.3"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.3"/></svg>',
@@ -48,15 +58,16 @@
     chev: '<svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>'
   };
 
+  /* ── 도구 ───────────────────────────────────────────────── */
   function toast(msg) {
     const t = $('#toast');
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => { t.hidden = true; }, 2200);
+    toast._t = setTimeout(() => { t.hidden = true; }, 2400);
   }
 
-  function haversine(a, b) {   // [lat, lng] 두 점 사이 거리(m)
+  function haversine(a, b) {
     const R = 6371008.8, toRad = Math.PI / 180;
     const dLat = (b[0] - a[0]) * toRad, dLng = (b[1] - a[1]) * toRad;
     const la1 = a[0] * toRad, la2 = b[0] * toRad;
@@ -64,7 +75,7 @@
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
   }
 
-  function fmtDist(m) { return (m / 1000).toFixed(2); }
+  const fmtDist = (m) => (m / 1000).toFixed(2);
 
   function fmtClock(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
@@ -72,100 +83,99 @@
     const p = (n) => String(n).padStart(2, '0');
     return h ? `${h}:${p(m)}:${p(ss)}` : `${p(m)}:${p(ss)}`;
   }
-
   function fmtPace(sec) {
     if (!isFinite(sec) || sec <= 0 || sec > 1800) return '—';
     let m = Math.floor(sec / 60), s = Math.round(sec % 60);
     if (s === 60) { m += 1; s = 0; }
     return `${m}'${String(s).padStart(2, '0')}"`;
   }
-
   function fmtDate(ts) {
     const d = new Date(ts);
     const w = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
     const p = (n) => String(n).padStart(2, '0');
     return `${d.getMonth() + 1}월 ${d.getDate()}일 (${w}) ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
-
-  function movingNow() {
-    return S.movingMs + (S.status === 'running' ? Date.now() - S.resumeAt : 0);
+  function kmText(n) {
+    const r = Math.round(n * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
   }
-  function avgPaceSec() {
-    const km = S.dist / 1000;
-    if (km < 0.05) return null;
-    return (movingNow() / 1000) / km;
-  }
-  function currentPaceSec() {
-    const p = S.pts;
-    if (p.length < 2) return null;
-    const tEnd = p[p.length - 1][2];
-    let i = p.length - 1, d = 0;
-    while (i > 0 && tEnd - p[i - 1][2] <= 30000) { d += haversine(p[i - 1], p[i]); i--; }
-    const dt = (tEnd - p[i][2]) / 1000;
-    if (dt < 8 || d < 5) return null;
-    return dt / (d / 1000);
-  }
+  function num(v) { return Number(String(v).replace(',', '.')).toFixed(1); }
 
   /* ── 저장 ───────────────────────────────────────────────── */
+  const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('저장 공간이 부족해요'); } };
+
   function getRuns() {
-    try {
-      const list = JSON.parse(localStorage.getItem(LS_RUNS) || '[]');
-      return Array.isArray(list) ? list.sort((a, b) => b.start - a.start) : [];
-    } catch (e) { return []; }
+    const list = read(LS_RUNS, []);
+    return Array.isArray(list) ? list.slice().sort((a, b) => b.start - a.start) : [];
   }
-  function setRuns(list) {
-    try { localStorage.setItem(LS_RUNS, JSON.stringify(list)); } catch (e) { toast('저장 공간이 부족해요'); }
+  function setRuns(list) { write(LS_RUNS, list); }
+
+  function getProfile() {
+    const p = read(LS_PROFILE, null) || {};
+    return { height: p.height || null, weight: p.weight || null, onboarded: !!p.onboarded };
   }
+  function setProfile(p) { write(LS_PROFILE, Object.assign(getProfile(), p)); }
+
+  function getBody() {
+    const b = read(LS_BODY, []);
+    return Array.isArray(b) ? b.slice().sort((a, b2) => (a.t < b2.t ? 1 : -1)) : [];
+  }
+
+  function weightNow() { return getProfile().weight || 70; }
+  function kcalOf(rec) {
+    const w = rec.weight || weightNow();
+    return Math.round(w * (rec.dist / 1000) * KCAL_PER_KM_KG);
+  }
+  function bmiNow(w, h) {
+    const hh = (h || (getProfile().height)) / 100;
+    if (!hh || !w) return null;
+    return w / (hh * hh);
+  }
+
   function loadSetting() {
-    try {
-      const v = JSON.parse(localStorage.getItem(LS_SET) || '{}');
-      if (typeof v.voice === 'boolean') S.setting.voice = v.voice;
-      if (typeof v.vib === 'boolean') S.setting.vib = v.vib;
-      if (typeof v.goal === 'number' && v.goal >= 0) S.setting.goal = v.goal;
-      S.goal = S.setting.goal;
-    } catch (e) { }
+    const v = read(LS_SET, {}) || {};
+    if (typeof v.voice === 'boolean') S.setting.voice = v.voice;
+    if (typeof v.vib === 'boolean') S.setting.vib = v.vib;
+    if (typeof v.goal === 'number' && v.goal >= 0) S.setting.goal = v.goal;
+    if (typeof v.music === 'string') S.setting.music = v.music;
+    S.goal = S.setting.goal;
   }
-  function saveSetting() {
-    try { localStorage.setItem(LS_SET, JSON.stringify(S.setting)); } catch (e) { }
-  }
+  function saveSetting() { write(LS_SET, S.setting); }
+
   function saveActive() {
     try {
       if (S.status === 'idle') { localStorage.removeItem(LS_ACTIVE); return; }
       localStorage.setItem(LS_ACTIVE, JSON.stringify({
-        start: S.start, dist: S.dist, movingMs: movingNow(), kmDone: S.kmDone,
+        start: S.startWall, dist: S.dist, movingMs: movingNow(), kmDone: S.kmDone,
         goal: S.goal, halfDone: S.halfDone, goalDone: S.goalDone,
         pts: S.pts, savedAt: Date.now()
       }));
     } catch (e) { }
   }
-  function clearActive() {
-    try { localStorage.removeItem(LS_ACTIVE); } catch (e) { }
-  }
+  function clearActive() { try { localStorage.removeItem(LS_ACTIVE); } catch (e) { } }
   function loadActive() {
-    try {
-      const a = JSON.parse(localStorage.getItem(LS_ACTIVE) || 'null');
-      if (!a || !a.start) return null;
-      if (Date.now() - a.start > 12 * 3600 * 1000) { clearActive(); return null; }
-      if (!(a.pts && a.pts.length > 2) && !(a.dist > 30)) { clearActive(); return null; }
-      return a;
-    } catch (e) { return null; }
+    const a = read(LS_ACTIVE, null);
+    if (!a || !a.start) return null;
+    if (Date.now() - a.start > 12 * 3600 * 1000) { clearActive(); return null; }
+    if (!(a.pts && a.pts.length > 2) && !(a.dist > 30)) { clearActive(); return null; }
+    return a;
   }
 
-  /* ── 음성 안내 ──────────────────────────────────────────── */
-  const TTS = { list: [], voice: null, ready: false };
+  /* ── 음성 안내 (+ 음악 볼륨 낮추기) ─────────────────────── */
+  const TTS = { list: [], voice: null };
 
-  function ttsOk() {
-    return typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
-  }
-  function vName(v) { return `${(v && v.name) || ''} ${(v && v.voiceURI) || ''}`.trim().toLowerCase(); }
+  const ttsOk = () => typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
+  const vName = (v) => `${(v && v.name) || ''} ${(v && v.voiceURI) || ''}`.trim().toLowerCase();
+
   function vScore(v) {
     if (!v) return -1;
     const lang = String(v.lang || '').replace('_', '-').toLowerCase();
     if (!/^ko(-|$)/.test(lang)) return -1;
     const n = vName(v);
     let s = 20;
-    if (/google/.test(n)) s += 60;                                   // 안드로이드 크롬 고품질 한국어
-    if (/yuna|유나/.test(n)) s += 25;                                 // iOS
+    if (/google/.test(n)) s += 60;
+    if (/yuna|유나/.test(n)) s += 25;
     if (/samsung|삼성/.test(n)) s += 12;
     if (/natural|neural|premium|enhanced|wavenet|studio|hd/.test(n)) s += 30;
     if (/espeak|pico|robot|기계/.test(n)) s -= 30;
@@ -179,11 +189,28 @@
       const all = window.speechSynthesis.getVoices() || [];
       const list = all.map((v, i) => ({ v, i, s: vScore(v) }))
         .filter((x) => x.s >= 0)
-        .sort((a, b) => (b.s - a.s) || (a.i - b.i))
-        .map((x) => x.v);
-      if (list.length) { TTS.list = list; TTS.voice = list[0]; TTS.ready = true; }
+        .sort((a, b) => (b.s - a.s) || (a.i - b.i)).map((x) => x.v);
+      if (list.length) { TTS.list = list; TTS.voice = list[0]; }
     } catch (e) { }
   }
+
+  let duckTimer = null, ducked = false;
+  function duck(on) {
+    if (!YT.player || !YT.playing) return;
+    try {
+      if (on && !ducked) {
+        ducked = true;
+        YT.player.setVolume(Math.max(4, Math.round(YT.vol * 0.15)));
+        clearTimeout(duckTimer);
+        duckTimer = setTimeout(() => duck(false), 12000);   // 안전장치
+      } else if (!on && ducked) {
+        ducked = false;
+        clearTimeout(duckTimer);
+        YT.player.setVolume(YT.vol);
+      }
+    } catch (e) { }
+  }
+
   function speak(text) {
     if (!S.setting.voice || !ttsOk() || !text) return;
     try { window.speechSynthesis.cancel(); } catch (e) { }
@@ -192,14 +219,19 @@
     const u = new SpeechSynthesisUtterance(text);
     if (v) u.voice = v;
     u.lang = (v && v.lang) || 'ko-KR';
-    u.rate = /google/.test(vName(v)) ? 0.98 : 0.95;   // 네비처럼 차분하게
+    u.rate = /google/.test(vName(v)) ? 0.98 : 0.95;
     u.pitch = 1;
     u.volume = 1;
-    try { window.speechSynthesis.speak(u); } catch (e) { }
+    u.onstart = () => duck(true);
+    u.onend = () => duck(false);
+    u.onerror = () => duck(false);
+    duck(true);
+    try { window.speechSynthesis.speak(u); } catch (e) { duck(false); }
   }
-  function vibrate(pattern) {
+
+  function vibrate(p) {
     if (!S.setting.vib) return;
-    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { }
+    try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { }
   }
   function spokenTime(ms) {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -229,13 +261,8 @@
     speak(text);
   }
 
-  function kmText(n) {
-    const r = Math.round(n * 10) / 10;
-    return Number.isInteger(r) ? String(r) : r.toFixed(1);
-  }
-
   /* ── 지도 ───────────────────────────────────────────────── */
-  const M = { ok: false, loading: null, map: null, poly: null, casing: null, me: null, dragging: false };
+  const M = { ok: false, loading: null, map: null, poly: null, casing: null, me: null };
 
   function ensureKakao() {
     if (window.kakao && window.kakao.maps) return Promise.resolve(true);
@@ -243,58 +270,12 @@
     M.loading = new Promise((resolve) => {
       const s = document.createElement('script');
       s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(KAKAO_KEY) + '&autoload=false';
-      s.onload = () => {
-        try { window.kakao.maps.load(() => resolve(true)); }
-        catch (e) { resolve(false); }
-      };
+      s.onload = () => { try { window.kakao.maps.load(() => resolve(true)); } catch (e) { resolve(false); } };
       s.onerror = () => resolve(false);
       document.head.appendChild(s);
       setTimeout(() => resolve(!!(window.kakao && window.kakao.maps)), 9000);
     });
     return M.loading;
-  }
-
-  function meOverlayContent() {
-    const el = document.createElement('div');
-    el.className = 'me';
-    el.innerHTML = '<div class="halo"></div><div class="core"></div>';
-    return el;
-  }
-
-  async function initMap() {
-    const ok = await ensureKakao();
-    if (!ok || !window.kakao || !window.kakao.maps) {
-      $('#mapFallback').hidden = false;
-      M.ok = false;
-      return;
-    }
-    M.ok = true;
-    $('#mapFallback').hidden = true;
-
-    const center = lastKnownCenter();
-    M.map = new kakao.maps.Map($('#map'), {
-      center: new kakao.maps.LatLng(center.lat, center.lng),
-      level: 16
-    });
-    M.map.setZoomable(false);   // 달리는 동안 손가락으로 확대·축소되지 않게
-
-    M.casing = new kakao.maps.Polyline({
-      map: M.map, path: [], strokeWeight: 10, strokeColor: '#ffffff',
-      strokeOpacity: 0.95, strokeStyle: 'solid'
-    });
-    M.poly = new kakao.maps.Polyline({
-      map: M.map, path: [], strokeWeight: 6, strokeColor: '#ff4d14',
-      strokeOpacity: 1, strokeStyle: 'round', strokeLineCap: 'round'
-    });
-    M.me = new kakao.maps.CustomOverlay({
-      map: M.map, position: new kakao.maps.LatLng(center.lat, center.lng),
-      content: meOverlayContent(), yAnchor: 0.5, xAnchor: 0.5, zIndex: 5
-    });
-
-    kakao.maps.event.addListener(M.map, 'dragstart', () => {
-      M.dragging = true;
-      setFollow(false);
-    });
   }
 
   function lastKnownCenter() {
@@ -306,18 +287,38 @@
     return DEFAULT_CENTER;
   }
 
+  async function initMap() {
+    const ok = await ensureKakao();
+    if (!ok) { $('#mapFallback').hidden = false; M.ok = false; return; }
+    M.ok = true;
+    $('#mapFallback').hidden = true;
+    const center = lastKnownCenter();
+    M.map = new kakao.maps.Map($('#map'), {
+      center: new kakao.maps.LatLng(center.lat, center.lng), level: 16
+    });
+    M.map.setZoomable(false);
+    M.casing = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
+    M.poly = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
+    const el = document.createElement('div');
+    el.className = 'me';
+    el.innerHTML = '<div class="halo"></div><div class="core"></div>';
+    M.me = new kakao.maps.CustomOverlay({
+      map: M.map, position: new kakao.maps.LatLng(center.lat, center.lng),
+      content: el, yAnchor: .5, xAnchor: .5, zIndex: 5
+    });
+    kakao.maps.event.addListener(M.map, 'dragstart', () => setFollow(false));
+  }
+
   function setFollow(on) {
     S.follow = on;
     $('#recenter').classList.toggle('off', !on);
   }
-
-  function moveMe(lat, lng, follow) {
+  function moveMe(lat, lng, center) {
     if (!M.ok || !M.me) return;
     const pos = new kakao.maps.LatLng(lat, lng);
     M.me.setPosition(pos);
-    if (follow && S.follow) M.map.setCenter(pos);
+    if (center && S.follow) M.map.setCenter(pos);
   }
-
   function drawPath() {
     if (!M.ok || !M.poly) return;
     const path = S.pts.map((p) => new kakao.maps.LatLng(p[0], p[1]));
@@ -328,11 +329,7 @@
   /* ── 위치 추적 ──────────────────────────────────────────── */
   function startWatch() {
     if (!('geolocation' in navigator)) {
-      showModal({
-        title: '위치를 쓸 수 없는 브라우저예요',
-        body: '크롬이나 사파리에서 열어 주세요.',
-        buttons: [{ label: '확인', cls: 'btn-soft', onClick: closeModal }]
-      });
+      showModal({ title: '위치를 쓸 수 없는 브라우저예요', body: '크롬이나 사파리에서 열어 주세요.', buttons: [{ label: '확인', cls: 'btn-soft', onClick: closeModal }] });
       return;
     }
     if (S.watchId !== null) return;
@@ -341,10 +338,7 @@
     });
   }
   function stopWatch() {
-    if (S.watchId !== null) {
-      try { navigator.geolocation.clearWatch(S.watchId); } catch (e) { }
-      S.watchId = null;
-    }
+    if (S.watchId !== null) { try { navigator.geolocation.clearWatch(S.watchId); } catch (e) { } S.watchId = null; }
   }
 
   function onFix(pos) {
@@ -358,11 +352,9 @@
 
     if (S.status !== 'running') { moveMe(c.latitude, c.longitude, first); return; }
 
-    const now = Date.now();
-    const t = now - S.start;
+    const t = Date.now() - S.start;
     const pt = [c.latitude, c.longitude, t];
-
-    if (acc > ACC_MAX) { moveMe(c.latitude, c.longitude, first); return; }   // 위치가 엉뚱함
+    if (acc > ACC_MAX) { moveMe(c.latitude, c.longitude, first); return; }
 
     const last = S.pts.length ? S.pts[S.pts.length - 1] : null;
     if (!last) {
@@ -370,19 +362,11 @@
       saveActive(); renderNumbers();
       return;
     }
-
     const seg = haversine(last, pt);
     const dt = (t - last[2]) / 1000;
     if (dt <= 0) return;
-
-    if (seg > Math.max(SPEED_MAX * dt + 25, 70)) {          // 순간이동: 거리에 넣지 않는다
-      moveMe(c.latitude, c.longitude, first);
-      return;
-    }
-    if (seg < SEG_MIN && dt < 6) {                          // GPS 흔들림
-      moveMe(c.latitude, c.longitude, first);
-      return;
-    }
+    if (seg > Math.max(SPEED_MAX * dt + 25, 70)) { moveMe(c.latitude, c.longitude, first); return; }
+    if (seg < SEG_MIN && dt < 6) { moveMe(c.latitude, c.longitude, first); return; }
 
     S.dist += seg;
     S.pts.push(pt);
@@ -390,7 +374,10 @@
     drawPath();
     renderNumbers();
     saveActive();
+    maybeAnnounce();
+  }
 
+  function maybeAnnounce() {
     const km = Math.floor(S.dist / 1000);
     const ev = {};
     if (km > S.kmDone) { S.kmDone = km; if (km > 0) ev.km = true; }
@@ -402,37 +389,31 @@
   }
 
   function onFixError(err) {
-    if (err && err.code === 1) {          // 권한 거부
+    if (err && err.code === 1) {
       stopWatch();
       if (S.status !== 'idle') pauseRun(true);
       showModal({
         title: '위치 권한을 허용해 주세요',
-        body: '브라우저 주소창 옆 자물쇠(또는 ⓘ) → 위치 → 허용으로 바꾸면 기록할 수 있어요.',
+        body: '주소창 옆 자물쇠(또는 ⓘ) → 위치 → 허용으로 바꾸면 기록할 수 있어요.',
         buttons: [{ label: '확인', cls: 'btn-soft', onClick: closeModal }]
       });
       return;
     }
-    if (!S.haveFix) {
-      $('#statusText').textContent = '위치 잡는 중';
-    }
+    if (!S.haveFix) $('#statusText').textContent = '위치 잡는 중';
   }
 
-  /* ── 화면 꺼짐 대응 ─────────────────────────────────────── */
+  /* ── 화면 꺼짐 ──────────────────────────────────────────── */
   async function acquireWake() {
     if (!('wakeLock' in navigator)) { S.wakeOk = false; updateWakeHint(); return; }
     try {
       S.wake = await navigator.wakeLock.request('screen');
       S.wakeOk = true;
       S.wake.addEventListener('release', () => { S.wake = null; });
-    } catch (e) {
-      S.wakeOk = false;
-    }
+    } catch (e) { S.wakeOk = false; }
     updateWakeHint();
   }
-  function releaseWake() {
-    try { if (S.wake) S.wake.release(); } catch (e) { }
-    S.wake = null;
-  }
+  function releaseWake() { try { if (S.wake) S.wake.release(); } catch (e) { } S.wake = null; }
+
   function updateWakeHint() {
     const h = $('#hint');
     if (S.status === 'idle') {
@@ -440,16 +421,30 @@
       h.textContent = '시작하면 화면이 꺼지지 않게 유지합니다. 1km마다 음성으로 알려 드려요.';
       return;
     }
-    if (S.wakeOk === false) {
-      h.hidden = false;
-      h.textContent = '화면을 끄면 위치 기록이 멈출 수 있어요. 화면을 켜 두세요.';
-    } else {
-      h.hidden = false;
-      h.textContent = '화면 켜짐 유지 중 · 1km마다 음성 안내';
-    }
+    h.hidden = false;
+    h.textContent = S.wakeOk === false
+      ? '화면을 끄면 기록이 멈출 수 있어요. 화면을 켜 두세요.'
+      : '화면 켜짐 유지 중 · 1km마다 음성 안내';
   }
 
-  /* ── 시작 · 일시정지 · 종료 ─────────────────────────────── */
+  /* ── 달리기 흐름 ───────────────────────────────────────── */
+  function movingNow() { return S.movingMs + (S.status === 'running' ? Date.now() - S.resumeAt : 0); }
+  function avgPaceSec() {
+    const km = S.dist / 1000;
+    if (km < 0.05) return null;
+    return (movingNow() / 1000) / km;
+  }
+  function currentPaceSec() {
+    const p = S.pts;
+    if (p.length < 2) return null;
+    const tEnd = p[p.length - 1][2];
+    let i = p.length - 1, d = 0;
+    while (i > 0 && tEnd - p[i - 1][2] <= 30000) { d += haversine(p[i - 1], p[i]); i--; }
+    const dt = (tEnd - p[i][2]) / 1000;
+    if (dt < 8 || d < 5) return null;
+    return dt / (d / 1000);
+  }
+
   function resetRun() {
     S.status = 'idle'; S.start = 0; S.startWall = 0; S.resumeAt = 0; S.movingMs = 0;
     S.dist = 0; S.pts = []; S.kmDone = 0; S.accuracy = null;
@@ -466,11 +461,8 @@
     S.resumeAt = S.start;
     startWatch();
     acquireWake();
-    renderControls();
-    renderNumbers();
+    renderControls(); renderNumbers(); setStatusChip();
     tickLoop(true);
-    setStatusChip();
-    setTimeout(() => { if (S.status === 'running' && !S.haveFix) $('#statusText').textContent = '위치 잡는 중'; }, 400);
     speak(S.goal > 0 ? `목표 ${kmText(S.goal)}킬로미터, 기록을 시작합니다.` : '기록을 시작합니다.');
   }
 
@@ -480,12 +472,8 @@
     S.resumeAt = 0;
     S.elapsedFrozen = Date.now() - S.start;
     S.status = 'paused';
-    stopWatch();
-    releaseWake();
-    renderControls();
-    renderNumbers();
-    setStatusChip();
-    saveActive();
+    stopWatch(); releaseWake();
+    renderControls(); renderNumbers(); setStatusChip(); saveActive();
     if (!silent) speak('일시정지했습니다.');
   }
 
@@ -494,11 +482,8 @@
     S.status = 'running';
     S.resumeAt = Date.now();
     S.elapsedFrozen = null;
-    startWatch();
-    acquireWake();
-    renderControls();
-    renderNumbers();
-    setStatusChip();
+    startWatch(); acquireWake();
+    renderControls(); renderNumbers(); setStatusChip();
     tickLoop(true);
     speak('이어서 기록합니다.');
   }
@@ -509,20 +494,16 @@
       S.resumeAt = 0;
       S.elapsedFrozen = Date.now() - S.start;
       S.status = 'paused';
-      stopWatch();
-      releaseWake();
-      renderControls();
-      renderNumbers();
-      setStatusChip();
+      stopWatch(); releaseWake();
+      renderControls(); renderNumbers(); setStatusChip();
     }
     const dist = S.dist, time = movingNow(), pace = avgPaceSec();
     const short = dist < 50;
     const goalOk = S.goal > 0 && dist >= S.goal * 1000;
-    const body = short ? '50m가 안 돼 저장하지 않는 게 좋아요.'
-      : (S.goal > 0 ? `목표 ${kmText(S.goal)}km 중 ${fmtDist(dist)}km 달렸어요.` : '저장하면 기록 목록에 남습니다.');
     showModal({
       title: short ? '기록이 너무 짧아요' : (goalOk ? '목표 달성! 끝낼까요?' : '달리기를 끝낼까요?'),
-      body: body,
+      body: short ? '50m가 안 돼 저장하지 않는 게 좋아요.'
+        : (S.goal > 0 ? `목표 ${kmText(S.goal)}km 중 ${fmtDist(dist)}km 달렸어요.` : '저장하면 기록 목록에 남습니다.'),
       grid: [
         { k: '거리', v: fmtDist(dist) + ' km' },
         { k: '시간', v: fmtClock(time) },
@@ -534,7 +515,7 @@
           { label: '이어서 달리기', cls: 'btn-primary', onClick: () => { closeModal(); resumeRun(); } }
         ]
         : [
-          { label: '저장하고 끝내기', cls: 'btn-primary', onClick: () => { const r = finishRun(); closeModal(); if (r) openLog(); } },
+          { label: '저장하고 끝내기', cls: 'btn-primary', onClick: () => { const r = finishRun(); closeModal(); if (r) showResult(r); } },
           { label: '이어서 달리기', cls: 'btn-soft', onClick: () => { closeModal(); resumeRun(); } }
         ],
       mini: short ? null : { label: '저장하지 않고 끝내기', onClick: () => { discardRun(); closeModal(); } }
@@ -553,19 +534,12 @@
       moving: Math.round(moving),
       elapsed: Math.round(elapsed),
       goal: S.goal > 0 ? S.goal : 0,
+      weight: getProfile().weight || null,
       pts: S.pts.map((p) => [+p[0].toFixed(6), +p[1].toFixed(6), Math.round(p[2])])
     };
-    const runs = getRuns();
-    runs.push(rec);
-    setRuns(runs);
-    stopWatch();
-    releaseWake();
-    clearActive();
-    resetRun();
-    renderControls();
-    renderNumbers();
-    setStatusChip();
-    updateWakeHint();
+    const runs = getRuns(); runs.push(rec); setRuns(runs);
+    stopWatch(); releaseWake(); clearActive();
+    resetRun(); renderControls(); renderNumbers(); setStatusChip(); updateWakeHint();
     const goalOk = rec.goal > 0 && rec.dist >= rec.goal * 1000;
     speak(`수고하셨어요. ${(rec.dist / 1000).toFixed(2)}킬로미터, ${spokenTime(rec.moving)} 기록했어요.` +
       (goalOk ? ` 목표 ${kmText(rec.goal)}킬로미터 달성했어요.` : ''));
@@ -573,17 +547,11 @@
   }
 
   function discardRun() {
-    stopWatch();
-    releaseWake();
-    clearActive();
-    resetRun();
-    renderControls();
-    renderNumbers();
-    setStatusChip();
-    updateWakeHint();
+    stopWatch(); releaseWake(); clearActive();
+    resetRun(); renderControls(); renderNumbers(); setStatusChip(); updateWakeHint();
   }
 
-  /* ── 숫자·버튼 그리기 ───────────────────────────────────── */
+  /* ── 화면 숫자 ─────────────────────────────────────────── */
   function renderNumbers() {
     $('#dist').textContent = fmtDist(S.dist);
     const el = S.status === 'running' ? Date.now() - S.start
@@ -591,18 +559,25 @@
     $('#time').textContent = fmtClock(el);
     $('#pace').textContent = S.status === 'idle' ? '—' : fmtPace(avgPaceSec());
     $('#curpace').textContent = S.status === 'running' ? fmtPace(currentPaceSec()) : '—';
+    renderKcal();
     renderGoal();
+  }
+
+  function renderKcal() {
+    const km = S.dist / 1000;
+    const p = getProfile();
+    const k = Math.round((p.weight || 70) * km * KCAL_PER_KM_KG);
+    const box = $('.kcal');
+    if (!box) return;
+    box.innerHTML = p.weight
+      ? `<b>${k}</b> kcal`
+      : `<b>${k}</b> kcal <span class="base">70kg 기준</span>`;
   }
 
   function renderGoal() {
     const bar = $('#goalBar'), row = $('#goalRow');
     if (!bar) return;
-    if (S.status === 'idle') {
-      bar.hidden = true;
-      row.hidden = false;
-      syncGoalChips();
-      return;
-    }
+    if (S.status === 'idle') { bar.hidden = true; row.hidden = false; syncGoalChips(); return; }
     row.hidden = true;
     if (!(S.goal > 0)) { bar.hidden = true; return; }
     const pct = Math.min(100, (S.dist / (S.goal * 1000)) * 100);
@@ -618,9 +593,7 @@
     if (!chips) return;
     const preset = [0, 3, 5, 10];
     const custom = S.goal > 0 && preset.indexOf(S.goal) < 0;
-    chips.querySelectorAll('button').forEach((b) => {
-      b.classList.toggle('on', Number(b.dataset.goal) === S.goal && !custom);
-    });
+    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.goal) === S.goal && !custom));
     const cb = $('#goalCustom');
     cb.classList.toggle('on', custom);
     cb.textContent = custom ? kmText(S.goal) + 'km' : '직접';
@@ -628,24 +601,20 @@
 
   function setGoal(km) {
     S.goal = km > 0 ? Math.min(99, Math.round(km * 10) / 10) : 0;
-    S.setting.goal = S.goal;
-    saveSetting();
-    syncGoalChips();
+    S.setting.goal = S.goal; saveSetting(); syncGoalChips();
   }
 
   function askGoalCustom() {
     showModal({
-      title: '목표 거리',
-      body: '몇 킬로미터 달릴 건가요?',
-      input: { value: S.goal > 0 ? String(S.goal) : '', placeholder: '예: 7.5' },
+      title: '목표 거리', body: '몇 킬로미터 달릴 건가요?',
+      input: { value: S.goal > 0 ? String(S.goal) : '', placeholder: '예: 7.5', step: '0.5' },
       buttons: [
         { label: '취소', cls: 'btn-soft', onClick: closeModal },
         {
           label: '정하기', cls: 'btn-primary', onClick: () => {
             const v = parseFloat(($('#goalInput') || {}).value || '');
             if (!isFinite(v) || v <= 0) { toast('숫자를 넣어 주세요'); return; }
-            setGoal(v);
-            closeModal();
+            setGoal(v); closeModal();
           }
         }
       ]
@@ -662,6 +631,7 @@
         $('#pace').textContent = fmtPace(avgPaceSec());
         $('#curpace').textContent = fmtPace(currentPaceSec());
         renderGoal();
+        if (S.pts.length && S.pts.length % 5 === 0) saveActive();
       }
     }, 1000);
   }
@@ -674,11 +644,8 @@
       const km = Math.floor(S.dist / 1000);
       txt.textContent = S.haveFix ? (km > 0 ? `기록 중 · ${km}km` : '기록 중') : '위치 잡는 중';
     } else if (S.status === 'paused') {
-      chip.classList.add('pause');
-      txt.textContent = '일시정지';
-    } else {
-      txt.textContent = '준비';
-    }
+      chip.classList.add('pause'); txt.textContent = '일시정지';
+    } else txt.textContent = '준비';
   }
 
   function renderControls() {
@@ -699,62 +666,177 @@
     }
   }
 
-  function setStatusText() { }
-
   /* ── 모달 ───────────────────────────────────────────────── */
   function showModal(o) {
     const sheet = $('#sheet');
     let html = `<h2>${o.title}</h2>${o.body ? `<p>${o.body}</p>` : ''}`;
+    if (o.html) html += o.html;
     if (o.input) {
-      html += `<input class="goalinput" id="goalInput" type="number" inputmode="decimal" step="0.5" min="0.5"
+      html += `<input class="goalinput" id="goalInput" type="number" inputmode="decimal" step="${o.input.step || 0.5}" min="0.5"
         value="${o.input.value || ''}" placeholder="${o.input.placeholder || ''}">`;
     }
     if (o.grid) {
       html += '<div class="grid">' + o.grid.map((g) => `<div><span class="k">${g.k}</span><span class="v">${g.v}</span></div>`).join('') + '</div>';
     }
-    html += '<div class="row">' + (o.buttons || []).map((b, i) =>
-      `<button class="btn ${b.cls}" data-i="${i}">${b.label}</button>`).join('') + '</div>';
+    html += '<div class="row">' + (o.buttons || []).map((b, i) => `<button class="btn ${b.cls}" data-i="${i}">${b.label}</button>`).join('') + '</div>';
     if (o.mini) html += `<button class="mini" data-mini="1">${o.mini.label}</button>`;
     sheet.innerHTML = html;
-    (o.buttons || []).forEach((b, i) => {
-      sheet.querySelector(`[data-i="${i}"]`).onclick = b.onClick;
-    });
+    (o.buttons || []).forEach((b, i) => { sheet.querySelector(`[data-i="${i}"]`).onclick = b.onClick; });
     if (o.mini) sheet.querySelector('[data-mini]').onclick = o.mini.onClick;
+    if (o.after) o.after(sheet);
     $('#modal').hidden = false;
   }
   function closeModal() { $('#modal').hidden = true; }
 
-  /* ── 탭 ─────────────────────────────────────────────────── */
-  function showView(name) {
-    ['run', 'log', 'detail'].forEach((v) => {
-      $('#view-' + v).classList.toggle('on', v === name);
+  /* ── 유튜브 음악 ───────────────────────────────────────── */
+  const YT = { player: null, ready: false, playing: false, vol: 70, name: '', kind: null, list: null, video: null, errors: 0 };
+
+  function loadYT() {
+    if (window.YT && window.YT.Player) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      window.onYouTubeIframeAPIReady = () => resolve(true);
+      if (!document.querySelector('script[src*="iframe_api"]')) {
+        const s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(s);
+      }
+      setTimeout(() => resolve(!!(window.YT && window.YT.Player)), 9000);
     });
-    $('#tabbar').hidden = S.status !== 'idle';
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === name));
-  }
-  function openLog() {
-    renderLog();
-    showView('log');
   }
 
-  /* ── 기록 목록 ──────────────────────────────────────────── */
-  function startOfWeek(d) {
-    const x = new Date(d); x.setHours(0, 0, 0, 0);
-    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-    return x.getTime();
+  async function musicPlay(kind, id, name) {
+    $('#miniPlayer').hidden = false;
+    const ok = await loadYT();
+    if (!ok) { toast('유튜브를 불러오지 못했어요'); return; }
+
+    YT.kind = kind; YT.list = kind === 'list' ? id : null; YT.video = kind === 'video' ? id : null;
+    YT.name = name || ''; YT.errors = 0;
+    S.setting.music = kind + ':' + id; saveSetting();
+
+    if (YT.player && YT.player.loadPlaylist) {
+      // 플레이어를 새로 만들지 않고 그대로 이어 쓴다 (끊김 없이)
+      try {
+        YT.player.setVolume(YT.vol);
+        if (kind === 'list') YT.player.loadPlaylist({ list: id, listType: 'playlist', index: 0, startSeconds: 0 });
+        else YT.player.loadVideoById(id);
+        YT.player.playVideo();
+      } catch (e) { toast('음악을 틀지 못했어요'); }
+      return;
+    }
+
+    const vars = { autoplay: 1, controls: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin };
+    if (kind === 'list') { vars.listType = 'playlist'; vars.list = id; } else { vars.videoId = id; }
+    YT.player = new YT.Player('ytPlayer', {
+      host: 'https://www.youtube-nocookie.com',
+      width: '100%', height: '100%',
+      playerVars: vars,
+      events: {
+        onReady: (e) => {
+          YT.ready = true;
+          try { e.target.setVolume(YT.vol); e.target.playVideo(); } catch (err) { }
+        },
+        onStateChange: (e) => {
+          YT.playing = e.data === 1 || e.data === 3;
+          if (e.data === 0) {    // 끝 → 처음으로 (끊기지 않게)
+            try {
+              if (YT.kind === 'list') YT.player.playVideoAt(0);
+              else { YT.player.seekTo(0); YT.player.playVideo(); }
+            } catch (err) { }
+          }
+          if (e.data === 1) YT.errors = 0;
+        },
+        onError: (e) => {
+          const code = e && e.data;
+          YT.errors++;
+          if (YT.errors <= 3) {
+            try {
+              if (YT.kind === 'list' && YT.player.nextVideo) YT.player.nextVideo();
+              else if (YT.errors < 2) YT.player.playVideo();
+            } catch (err) { }
+          } else {
+            toast(code === 101 || code === 150 ? '이 영상은 퍼가기가 막혀 있어요' : '재생이 안 돼요. 다른 걸 골라 주세요');
+          }
+        }
+      }
+    });
   }
-  function startOfMonth(d) {
-    const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(1); return x.getTime();
+
+  function musicStop() {
+    try { if (YT.player && YT.player.pauseVideo) YT.player.pauseVideo(); } catch (e) { }
+    YT.playing = false;
+    toast('음악을 멈췄어요');
   }
+
+  function parseYtLink(text) {
+    const s = String(text || '').trim();
+    if (!s) return null;
+    let m = s.match(/[?&]list=([A-Za-z0-9_-]+)/);
+    if (m) return { kind: 'list', id: m[1] };
+    m = s.match(/[?&]v=([A-Za-z0-9_-]{11})/);
+    if (m) return { kind: 'video', id: m[1] };
+    m = s.match(/youtu\.be\/([A-Za-z0-9_-]{11})/);
+    if (m) return { kind: 'video', id: m[1] };
+    m = s.match(/^([A-Za-z0-9_-]{11})$/);
+    if (m) return { kind: 'video', id: m[1] };
+    return null;
+  }
+
+  function openMusic() {
+    const playing = YT.player && YT.playing;
+    showModal({
+      title: '달리는 동안 음악',
+      body: playing ? `지금 재생 중 · ${YT.name || '음악'}` : '플레이리스트를 고르면 달리는 동안 이어서 재생합니다.',
+      html: `
+        <div class="pllist">
+          ${PLAYLISTS.map((p) => `
+            <button class="pl" data-list="${p.list}" data-name="${p.name}">
+              <span class="plinfo"><b>${p.name}</b><span>${p.desc}</span></span>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.4.6 1.3 0 1.7l-9 6.8c-.7.5-1.7 0-1.7-.9z"/></svg>
+            </button>`).join('')}
+        </div>
+        <div class="linkrow">
+          <input id="ytLink" type="url" placeholder="유튜브 링크 붙여넣기" autocomplete="off">
+          <button id="ytApply">넣기</button>
+        </div>
+        <div class="volrow">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+          <input id="ytVol" type="range" min="0" max="100" value="${YT.vol}">
+        </div>
+        <p class="fine">유튜브 광고가 나올 수 있어요. 화면을 끄면 음악도 멈출 수 있습니다.</p>`,
+      buttons: playing
+        ? [{ label: '음악 멈추기', cls: 'btn-soft', onClick: () => { musicStop(); closeModal(); } }, { label: '닫기', cls: 'btn-primary', onClick: closeModal }]
+        : [{ label: '닫기', cls: 'btn-soft', onClick: closeModal }],
+      after: (sheet) => {
+        sheet.querySelectorAll('.pl').forEach((b) => {
+          b.onclick = () => { closeModal(); musicPlay('list', b.dataset.list, b.dataset.name); toast(b.dataset.name + ' 재생'); };
+        });
+        const apply = sheet.querySelector('#ytApply');
+        apply.onclick = () => {
+          const v = sheet.querySelector('#ytLink').value;
+          const m = parseYtLink(v);
+          if (!m) { toast('유튜브 링크를 확인해 주세요'); return; }
+          closeModal();
+          musicPlay(m.kind, m.id, m.kind === 'list' ? '내 플레이리스트' : '내 영상');
+        };
+        const vol = sheet.querySelector('#ytVol');
+        vol.oninput = () => { YT.vol = Number(vol.value); try { if (YT.player) YT.player.setVolume(YT.vol); } catch (e) { } };
+      }
+    });
+  }
+
+  /* ── 기록 목록 ─────────────────────────────────────────── */
+  const startOfWeek = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getTime(); };
+  const startOfMonth = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(1); return x.getTime(); };
 
   function renderLog() {
     const runs = getRuns();
     const now = Date.now();
     const wk = startOfWeek(new Date(now)), mo = startOfMonth(new Date(now));
-    let wD = 0, wN = 0, mD = 0, mN = 0, bestPace = null, longest = 0;
+    let wD = 0, wN = 0, wK = 0, mD = 0, mN = 0, mK = 0, bestPace = null, longest = 0;
     runs.forEach((r) => {
-      if (r.start >= wk) { wD += r.dist; wN++; }
-      if (r.start >= mo) { mD += r.dist; mN++; }
+      const k = kcalOf(r);
+      if (r.start >= wk) { wD += r.dist; wN++; wK += k; }
+      if (r.start >= mo) { mD += r.dist; mN++; mK += k; }
       if (r.dist > longest) longest = r.dist;
       if (r.dist >= 1000) {
         const p = (r.moving / 1000) / (r.dist / 1000);
@@ -764,11 +846,28 @@
 
     $('#logCount').textContent = runs.length ? `${runs.length}회` : '';
     $('#summary').innerHTML = `
-      <div class="sumbox accent"><span class="k">이번 주</span><b>${fmtDist(wD)}<i>km</i></b><span class="sub">${wN}회 달렸어요</span></div>
-      <div class="sumbox"><span class="k">이번 달</span><b>${fmtDist(mD)}<i>km</i></b><span class="sub">${mN}회</span></div>
-      <div class="sumbox"><span class="k">최장 거리</span><b>${fmtDist(longest)}<i>km</i></b><span class="sub">${runs.length ? '한 번에 가장 멀리' : '아직 없음'}</span></div>
-      <div class="sumbox"><span class="k">최고 평균 페이스</span><b>${bestPace ? fmtPace(bestPace.p) : '—'}</b><span class="sub">${bestPace ? `${fmtDist(bestPace.dist)}km 기록` : '1km 이상 기록 기준'}</span></div>
-    `;
+      <div class="sumbox accent"><span class="k">이번 주</span><b>${fmtDist(wD)}<i>km</i></b>
+        <span class="sub">${wN}회 · ${wK.toLocaleString('ko-KR')}kcal</span></div>
+      <div class="sumbox"><span class="k">이번 달</span><b>${fmtDist(mD)}<i>km</i></b>
+        <span class="sub">${mN}회 · ${mK.toLocaleString('ko-KR')}kcal</span></div>
+      <div class="sumbox"><span class="k">최장 거리</span><b>${fmtDist(longest)}<i>km</i></b>
+        <span class="sub">${runs.length ? '한 번에 가장 멀리' : '아직 없음'}</span></div>
+      <div class="sumbox"><span class="k">최고 평균 페이스</span><b>${bestPace ? fmtPace(bestPace.p) : '—'}</b>
+        <span class="sub">${bestPace ? `${fmtDist(bestPace.dist)}km 기록` : '1km 이상 기록 기준'}</span></div>`;
+
+    const bl = $('#bodyLine');
+    const prof = getProfile();
+    const body = getBody();
+    const latest = body[0];
+    const w = prof.weight || (latest && latest.w) || null;
+    const bmi = w ? bmiNow(w) : null;
+    if (w || bmi) {
+      bl.hidden = false;
+      bl.innerHTML = `<span>체중 <b>${w ? w.toFixed(1) : '—'}kg</b></span>` +
+        (bmi ? `<span>BMI <b>${bmi.toFixed(1)}</b></span>` : '') +
+        (latest && latest.fat ? `<span>체지방 <b>${latest.fat}%</b></span>` : '') +
+        (latest && latest.smm ? `<span>골격근 <b>${latest.smm}kg</b></span>` : '');
+    } else bl.hidden = true;
 
     const list = $('#runs');
     if (!runs.length) {
@@ -783,17 +882,15 @@
         <div class="l">
           <div class="date">${fmtDate(r.start)}</div>
           <div class="d">${fmtDist(r.dist)}<i>km</i></div>
-          <div class="m"><span>${fmtClock(r.elapsed)}</span><span>${fmtPace(pace)}</span></div>
+          <div class="m"><span>${fmtClock(r.elapsed)}</span><span>${fmtPace(pace)}</span><span>${kcalOf(r)}kcal</span></div>
         </div>${SVG.chev}
       </button>`;
     }).join('');
-    list.querySelectorAll('.run').forEach((el) => {
-      el.onclick = () => openDetail(el.dataset.id);
-    });
+    list.querySelectorAll('.run').forEach((el) => { el.onclick = () => openDetail(el.dataset.id); });
   }
 
-  /* ── 기록 상세 ──────────────────────────────────────────── */
-  let detailRec = null, detailMap = null, detailPolys = [];
+  /* ── 상세 ───────────────────────────────────────────────── */
+  let detailRec = null;
 
   function splitsOf(rec) {
     const out = [];
@@ -818,41 +915,47 @@
     if (!rec) return;
     detailRec = rec;
     const pace = rec.dist ? (rec.moving / 1000) / (rec.dist / 1000) : null;
-    $('#detailTitle').textContent = fmtDate(rec.start).replace(/ (\d)/, ' $1');
     $('#detailTitle').textContent = fmtDate(rec.start);
     $('#detailStats').innerHTML = `
       <div class="b"><span class="k">거리</span><span class="v">${fmtDist(rec.dist)} km</span></div>
       <div class="b"><span class="k">시간</span><span class="v">${fmtClock(rec.elapsed)}</span></div>
       <div class="b"><span class="k">평균 페이스</span><span class="v">${fmtPace(pace)}</span></div>
-    `;
+      <div class="b"><span class="k">칼로리</span><span class="v">${kcalOf(rec).toLocaleString('ko-KR')} kcal</span></div>`;
+
+    const gl = $('#detailGoal');
+    const body = bodyAt(rec.start);
+    const bmi = body && body.w ? bmiNow(body.w) : null;
+    const bits = [];
+    if (rec.goal > 0) bits.push(rec.dist >= rec.goal * 1000 ? `목표 ${kmText(rec.goal)}km 달성` : `목표 ${kmText(rec.goal)}km 중 ${fmtDist(rec.dist)}km`);
+    if (body && body.w) bits.push(`체중 ${body.w}kg`);
+    if (bmi) bits.push(`BMI ${bmi.toFixed(1)}`);
+    if (body && body.fat) bits.push(`체지방 ${body.fat}%`);
+    if (bits.length) {
+      gl.hidden = false;
+      gl.classList.toggle('ok', rec.goal > 0 && rec.dist >= rec.goal * 1000);
+      gl.textContent = bits.join(' · ');
+    } else gl.hidden = true;
 
     const sp = splitsOf(rec);
-    const gl = $('#detailGoal');
-    if (rec.goal > 0) {
-      const ok = rec.dist >= rec.goal * 1000;
-      gl.hidden = false;
-      gl.classList.toggle('ok', ok);
-      gl.textContent = ok
-        ? `목표 ${kmText(rec.goal)}km 달성`
-        : `목표 ${kmText(rec.goal)}km 중 ${fmtDist(rec.dist)}km 달렸어요`;
-    } else {
-      gl.hidden = true;
-    }
     if (sp.length) {
       const best = Math.min.apply(null, sp.map((s) => s.sec));
       const worst = Math.max.apply(null, sp.map((s) => s.sec));
       $('#detailSplits').innerHTML = `<div class="sect">1km 구간</div>` + sp.map((s) => {
         const w = worst > best ? 18 + 82 * ((worst - s.sec) / (worst - best)) : 100;
-        return `<div class="split"><span class="km">${s.km}km</span>
-          <span class="bar"><i style="width:${w.toFixed(0)}%"></i></span>
-          <span class="p">${fmtPace(s.sec)}</span></div>`;
+        return `<div class="split"><span class="km">${s.km}km</span><span class="bar"><i style="width:${w.toFixed(0)}%"></i></span><span class="p">${fmtPace(s.sec)}</span></div>`;
       }).join('');
-    } else {
-      $('#detailSplits').innerHTML = '';
-    }
+    } else $('#detailSplits').innerHTML = '';
 
     showView('detail');
     requestAnimationFrame(() => renderDetailMap(rec));
+  }
+
+  function bodyAt(ts) {
+    const list = getBody();
+    const d = new Date(ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    for (let i = 0; i < list.length; i++) if (list[i].t <= key) return list[i];
+    return null;
   }
 
   async function renderDetailMap(rec) {
@@ -861,117 +964,333 @@
     const ok = await ensureKakao();
     if (!ok) { host.innerHTML = '<div class="map-fallback">지도를 불러오지 못했어요.</div>'; return; }
     if (!$('#view-detail').classList.contains('on')) return;
-
     const first = rec.pts[0] || [DEFAULT_CENTER.lat, DEFAULT_CENTER.lng];
-    const map = new kakao.maps.Map(host, {
-      center: new kakao.maps.LatLng(first[0], first[1]), level: 15
-    });
-    detailMap = map;
+    const map = new kakao.maps.Map(host, { center: new kakao.maps.LatLng(first[0], first[1]), level: 15 });
     const path = rec.pts.map((p) => new kakao.maps.LatLng(p[0], p[1]));
     new kakao.maps.Polyline({ map, path, strokeWeight: 10, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
-    new kakao.maps.Polyline({ map, path, strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round', strokeLineCap: 'round' });
-
-    const pin = (cls) => {
+    new kakao.maps.Polyline({ map, path, strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
+    const pin = (cls, pos) => {
       const d = document.createElement('div');
       d.className = 'pin ' + cls;
-      return new kakao.maps.CustomOverlay({
-        map, position: null, content: d, yAnchor: .5, xAnchor: .5, zIndex: 5
-      });
+      return new kakao.maps.CustomOverlay({ map, position: pos, content: d, yAnchor: .5, xAnchor: .5, zIndex: 5 });
     };
     if (path.length) {
-      const s = pin('s'); s.setPosition(path[0]);
-      const e = pin('e'); e.setPosition(path[path.length - 1]);
+      pin('s', path[0]);
+      pin('e', path[path.length - 1]);
       if (path.length > 1) {
         const b = new kakao.maps.LatLngBounds();
         path.forEach((p) => b.extend(p));
-        map.setBounds(b, 34, 34, 34, 34);
+        map.setBounds(b, 36, 36, 36, 36);
       }
     }
   }
 
-  /* ── 삭제 ───────────────────────────────────────────────── */
-  function askDelete() {
-    if (!detailRec) return;
+  /* ── 결과지 이미지 ─────────────────────────────────────── */
+  function drawResultCard(rec) {
+    const W = 1080, H = 1350;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const INK = '#111417', SUB = '#6b7280', FAINT = '#9ca3af', ACC = '#ff4d14';
+    const F = (w, s) => `${w} ${s}px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
+
+    // 바탕
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    const grad = g.createLinearGradient(0, 0, W, H * 0.55);
+    grad.addColorStop(0, '#fff4ef'); grad.addColorStop(1, '#ffffff');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H * 0.62);
+
+    const P = 80;
+    // 머리글
+    g.fillStyle = INK; g.font = F(700, 40); g.textBaseline = 'alphabetic';
+    g.fillText('런기록', P, 120);
+    g.fillStyle = ACC; g.fillRect(P + 152, 92, 10, 10);
+    const d = new Date(rec.start);
+    const dateStr = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}요일`;
+    g.fillStyle = SUB; g.font = F(500, 30); g.textAlign = 'right';
+    g.fillText(dateStr, W - P, 118);
+    g.textAlign = 'left';
+
+    // 거리
+    const distStr = (rec.dist / 1000).toFixed(2);
+    g.fillStyle = INK; g.font = F(800, 230);
+    const distW = g.measureText(distStr).width;
+    g.fillText(distStr, P - 6, 400);
+    g.fillStyle = SUB; g.font = F(700, 54);
+    g.fillText('km', P + distW + 6, 400);
+
+    // 세 지표
+    const pace = rec.dist ? (rec.moving / 1000) / (rec.dist / 1000) : null;
+    const stats = [
+      ['시간', fmtClock(rec.elapsed)],
+      ['평균 페이스', fmtPace(pace)],
+      ['칼로리', kcalOf(rec).toLocaleString('ko-KR') + ' kcal']
+    ];
+    let x = P;
+    stats.forEach(([k, v]) => {
+      g.fillStyle = FAINT; g.font = F(600, 28); g.fillText(k, x, 490);
+      g.fillStyle = INK; g.font = F(700, 52); g.fillText(v, x, 552);
+      x += 330;
+    });
+
+    // 경로
+    const bx = P, by = 640, bw = W - P * 2, bh = 520, r = 44;
+    g.save();
+    const rr = (x0, y0, w0, h0, rad) => {
+      g.beginPath();
+      g.moveTo(x0 + rad, y0); g.arcTo(x0 + w0, y0, x0 + w0, y0 + h0, rad);
+      g.arcTo(x0 + w0, y0 + h0, x0, y0 + h0, rad); g.arcTo(x0, y0 + h0, x0, y0, rad);
+      g.arcTo(x0, y0, x0 + w0, y0, rad); g.closePath();
+    };
+    rr(bx, by, bw, bh, r);
+    g.fillStyle = '#f6f7f9'; g.fill();
+    g.clip();
+
+    const pts = rec.pts || [];
+    if (pts.length > 1) {
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      pts.forEach((p) => {
+        if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
+        if (p[1] < minLng) minLng = p[1]; if (p[1] > maxLng) maxLng = p[1];
+      });
+      const pad = 62;
+      const spanLat = Math.max(maxLat - minLat, 1e-6), spanLng = Math.max(maxLng - minLng, 1e-6);
+      const k = Math.min((bw - pad * 2) / spanLng, (bh - pad * 2) / spanLat);
+      const offX = bx + (bw - spanLng * k) / 2, offY = by + (bh - spanLat * k) / 2;
+      const XY = (p) => [offX + (p[1] - minLng) * k, offY + (maxLat - p[0]) * k];
+
+      const path = pts.map(XY);
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      g.strokeStyle = '#ffffff'; g.lineWidth = 26;
+      g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+      g.strokeStyle = ACC; g.lineWidth = 12;
+      g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+
+      const s0 = path[0], e0 = path[path.length - 1];
+      g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
+      g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+      g.fillStyle = INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
+      g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+    } else {
+      g.fillStyle = FAINT; g.font = F(600, 34); g.textAlign = 'center';
+      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
+      g.textAlign = 'left';
+    }
+    g.restore();
+
+    // 발치
+    g.fillStyle = FAINT; g.font = F(600, 26);
+    const goalTxt = rec.goal > 0 ? `목표 ${kmText(rec.goal)}km · ` : '';
+    g.fillText(goalTxt + '달린 기록', P, H - 62);
+    g.textAlign = 'right';
+    g.fillStyle = INK; g.font = F(700, 28);
+    g.fillText('런기록', W - P, H - 62);
+    g.textAlign = 'left';
+
+    return cv;
+  }
+
+  function showResult(rec) {
+    const cv = drawResultCard(rec);
+    const url = cv.toDataURL('image/png');
+    cv.toBlob((blob) => {
+      const file = new File([blob], `런기록-${new Date(rec.start).toISOString().slice(0, 10)}.png`, { type: 'image/png' });
+      const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+      showModal({
+        title: '기록을 저장했어요',
+        body: '결과지를 이미지로 남겨 보세요.',
+        html: `<img class="resultcard" src="${url}" alt="결과지">`,
+        buttons: [
+          canShare
+            ? { label: '공유·갤러리 저장', cls: 'btn-primary', onClick: () => shareFile(file, rec) }
+            : { label: '이미지 저장', cls: 'btn-primary', onClick: () => downloadFile(file, rec) },
+          canShare
+            ? { label: '이미지 저장', cls: 'btn-soft', onClick: () => downloadFile(file, rec) }
+            : { label: '닫기', cls: 'btn-soft', onClick: () => { closeModal(); openLog(); } }
+        ],
+        mini: canShare ? { label: '닫기', onClick: () => { closeModal(); openLog(); } } : null
+      });
+    }, 'image/png');
+  }
+
+  function downloadFile(file, rec) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast('이미지를 저장했어요 (다운로드 폴더)');
+  }
+
+  async function shareFile(file, rec) {
+    try {
+      await navigator.share({ files: [file], title: '런기록 결과지', text: `${fmtDist(rec.dist)}km · ${fmtClock(rec.elapsed)}` });
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      downloadFile(file, rec);
+    }
+  }
+
+  /* ── 설정 · 몸 기록 ────────────────────────────────────── */
+  function renderSettings() {
+    const p = getProfile();
+    $('#inHeight').value = p.height || '';
+    $('#inWeight').value = p.weight || '';
+    $('#sndVoice').classList.toggle('on', S.setting.voice);
+    $('#sndVib').classList.toggle('on', S.setting.vib);
+    $('#ver').textContent = VERSION;
+    renderBody();
+  }
+
+  function renderBody() {
+    const list = getBody();
+    const box = $('#bodyList');
+    if (!list.length) {
+      box.innerHTML = `<p class="fine" style="margin:0 0 4px">인바디 결과를 넣으면 체중·체지방 변화를 여기서 볼 수 있어요.</p>`;
+      $('#bodyChart').innerHTML = '';
+      return;
+    }
+    box.innerHTML = list.slice(0, 8).map((b) => `
+      <div class="brow">
+        <span class="bd">${b.t}</span>
+        <span class="bv">${b.w ? b.w + 'kg' : ''}</span>
+        <span class="bv sub">${b.smm ? '골격근 ' + b.smm + 'kg' : ''}</span>
+        <span class="bv sub">${b.fat ? '체지방 ' + b.fat + '%' : ''}</span>
+        <button class="bdel" data-t="${b.t}" aria-label="삭제">×</button>
+      </div>`).join('');
+    box.querySelectorAll('.bdel').forEach((el) => {
+      el.onclick = () => {
+        const next = getBody().filter((x) => x.t !== el.dataset.t);
+        write(LS_BODY, next);
+        renderBody();
+        toast('지웠어요');
+      };
+    });
+    drawChart(list.slice().reverse());
+  }
+
+  function drawChart(asc) {
+    const host = $('#bodyChart');
+    const withW = asc.filter((b) => b.w);
+    const withF = asc.filter((b) => b.fat);
+    if (asc.length < 2) {
+      host.innerHTML = `<p class="fine" style="margin:0 0 8px">한 번 더 넣으면 변화가 그래프로 보여요.</p>`;
+      return;
+    }
+    const W = 300, H = 110, PAD = 18;
+    const n = asc.length;
+    const xs = (i) => PAD + (i * (W - PAD * 2)) / (n - 1);
+    const line = (arr, key, color) => {
+      const vals = arr.map((b) => Number(b[key]));
+      const mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+      const y = (v) => H - PAD - ((v - mn) / (mx - mn || 1)) * (H - PAD * 2);
+      const d = arr.map((b, i) => `${i ? 'L' : 'M'}${xs(asc.indexOf(b)).toFixed(1)},${y(Number(b[key])).toFixed(1)}`).join(' ');
+      const dots = arr.map((b) => `<circle cx="${xs(asc.indexOf(b)).toFixed(1)}" cy="${y(Number(b[key])).toFixed(1)}" r="2.6" fill="${color}"/>`).join('');
+      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+    };
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">
+        <line x1="${PAD}" y1="${H - PAD}" x2="${W - PAD}" y2="${H - PAD}" stroke="#eceef1" stroke-width="1"/>
+        ${withW.length > 1 ? line(withW, 'w', '#ff4d14') : ''}
+        ${withF.length > 1 ? line(withF, 'fat', '#111417') : ''}
+      </svg>
+      <div class="legend">
+        <span><i style="background:#ff4d14"></i>체중 ${withW.length ? withW[withW.length - 1].w + 'kg' : ''}</span>
+        <span><i style="background:#111417"></i>체지방 ${withF.length ? withF[withF.length - 1].fat + '%' : ''}</span>
+      </div>`;
+  }
+
+  function addBodyRecord(o) {
+    const list = getBody();
+    const t = o.t || new Date().toISOString().slice(0, 10);
+    const rec = { t, w: o.w || null, smm: o.smm || null, fat: o.fat || null };
+    const idx = list.findIndex((x) => x.t === t);
+    if (idx >= 0) list[idx] = rec; else list.push(rec);
+    write(LS_BODY, list);
+    if (rec.w) setProfile({ weight: rec.w });
+    renderSettings();
+  }
+
+  function askInbody() {
+    const today = new Date().toISOString().slice(0, 10);
     showModal({
-      title: '이 기록을 지울까요?',
-      body: '지운 기록은 되돌릴 수 없어요.',
+      title: '인바디 결과 입력',
+      body: '결과지에 있는 값을 그대로 넣어 주세요.',
+      html: `
+        <div class="onbform tight">
+          <label>몸무게<div class="inputwrap"><input id="ibW" type="number" inputmode="decimal" step="0.1" value="${getProfile().weight || ''}" placeholder="70"><span>kg</span></div></label>
+          <label>골격근량<div class="inputwrap"><input id="ibS" type="number" inputmode="decimal" step="0.1" placeholder="32.0"><span>kg</span></div></label>
+          <label>체지방률<div class="inputwrap"><input id="ibF" type="number" inputmode="decimal" step="0.1" placeholder="20.0"><span>%</span></div></label>
+          <label>측정일<div class="inputwrap"><input id="ibT" type="date" value="${today}"></div></label>
+        </div>`,
       buttons: [
-        { label: '그만두기', cls: 'btn-soft', onClick: closeModal },
+        { label: '취소', cls: 'btn-soft', onClick: closeModal },
         {
-          label: '지우기', cls: 'btn-primary', onClick: () => {
-            const runs = getRuns().filter((r) => String(r.id) !== String(detailRec.id));
-            setRuns(runs);
-            detailRec = null;
+          label: '저장', cls: 'btn-primary', onClick: () => {
+            const w = parseFloat($('#ibW').value) || null;
+            const smm = parseFloat($('#ibS').value) || null;
+            const fat = parseFloat($('#ibF').value) || null;
+            const t = $('#ibT').value || today;
+            if (!w) { toast('몸무게를 넣어 주세요'); return; }
+            addBodyRecord({ t, w, smm, fat });
             closeModal();
-            openLog();
-            toast('기록을 지웠어요');
+            toast('인바디 결과를 저장했어요');
           }
         }
       ]
     });
   }
 
-  /* ── 이어서 달리기(앱이 꺼졌을 때 복구) ─────────────────── */
-  function offerResume(a) {
-    const dist = a.dist || 0;
-    showModal({
-      title: '달리던 기록이 있어요',
-      body: '앱이 닫혀서 기록이 멈췄어요. 이어서 달릴까요?',
-      grid: [
-        { k: '거리', v: fmtDist(dist) + ' km' },
-        { k: '시간', v: fmtClock(a.movingMs || 0) },
-        { k: '지난 시각', v: new Date(a.start).getHours() + ':' + String(new Date(a.start).getMinutes()).padStart(2, '0') }
-      ],
-      buttons: [
-        {
-          label: '이어서 달리기', cls: 'btn-primary', onClick: () => {
-            closeModal();
-            S.status = 'paused'; S.startWall = a.start;
-            S.start = Date.now() - (a.movingMs || 0); S.dist = dist;
-            S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
-            S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
-            S.resumeAt = 0; S.elapsedFrozen = null;
-            renderControls(); renderNumbers(); setStatusChip();
-            tickLoop(false);
-            showView('run');
-          }
-        },
-        {
-          label: '저장하고 끝내기', cls: 'btn-soft', onClick: () => {
-            closeModal();
-            S.status = 'paused'; S.startWall = a.start;
-            S.start = Date.now() - (a.movingMs || 0); S.dist = dist;
-            S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
-            S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
-            S.elapsedFrozen = null;
-            finishRun(); openLog();
-          }
-        }
-      ],
-      mini: { label: '그냥 버리기', onClick: () => { clearActive(); closeModal(); } }
-    });
+  /* ── 처음 설정 ─────────────────────────────────────────── */
+  function maybeOnboard() {
+    const p = getProfile();
+    if (p.onboarded) return;
+    $('#onb').hidden = false;
+  }
+  function finishOnboard(skip) {
+    if (skip) {
+      setProfile({ onboarded: true });
+      toast('70kg 기준으로 시작합니다');
+    } else {
+      const h = parseFloat($('#onbHeight').value) || null;
+      const w = parseFloat($('#onbWeight').value) || null;
+      const smm = parseFloat($('#onbSmm').value) || null;
+      const fat = parseFloat($('#onbFat').value) || null;
+      if (!w) { toast('몸무게를 넣어 주세요'); return; }
+      setProfile({ onboarded: true, height: h, weight: w });
+      addBodyRecord({ w, smm, fat });
+    }
+    $('#onb').hidden = true;
+    renderNumbers();
+    renderLog();
   }
 
-  /* ── 이벤트 묶기 ───────────────────────────────────────── */
+  /* ── 탭 ────────────────────────────────────────────────── */
+  function showView(name) {
+    ['run', 'log', 'detail', 'settings'].forEach((v) => $('#view-' + v).classList.toggle('on', v === name));
+    $('#tabbar').hidden = S.status !== 'idle';
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === name));
+    if (name === 'log') renderLog();
+  }
+  const openLog = () => showView('log');
+
+  /* ── 이벤트 ────────────────────────────────────────────── */
   function bind() {
     document.querySelectorAll('.tab').forEach((t) => {
-      t.onclick = () => {
-        const v = t.dataset.view;
-        if (v === 'log') openLog(); else showView('run');
-      };
+      t.onclick = () => { if (t.dataset.view === 'log') openLog(); else showView('run'); };
     });
-    $('#detailBack').onclick = () => openLog();
+    $('#detailBack').onclick = openLog;
+    $('#settingsBack').onclick = openLog;
+    $('#openSettings').onclick = () => { renderSettings(); showView('settings'); };
     $('#deleteBtn').onclick = askDelete;
-    document.querySelectorAll('#goalChips button').forEach((b) => {
-      b.onclick = () => setGoal(Number(b.dataset.goal));
-    });
+    $('#detailCard').onclick = () => { if (detailRec) showResult(detailRec); };
+    document.querySelectorAll('#goalChips button').forEach((b) => { b.onclick = () => setGoal(Number(b.dataset.goal)); });
     $('#goalCustom').onclick = askGoalCustom;
+    $('#openMusic').onclick = openMusic;
     $('#recenter').onclick = () => {
       setFollow(true);
-      if (S.haveFix && M.ok) {
-        const el = $('#map');
-        if (el && M.me) M.map.setCenter(M.me.getPosition());
-      }
+      if (S.haveFix && M.ok && M.me) M.map.setCenter(M.me.getPosition());
     };
     $('#tgVoice').onclick = () => {
       S.setting.voice = !S.setting.voice;
@@ -986,20 +1305,84 @@
       saveSetting();
       if (S.setting.vib) vibrate(60);
     };
+    $('#sndVoice').onclick = () => $('#tgVoice').click();
+    $('#sndVib').onclick = () => $('#tgVib').click();
+    $('#saveBody').onclick = () => {
+      const h = parseFloat($('#inHeight').value) || null;
+      const w = parseFloat($('#inWeight').value) || null;
+      setProfile({ height: h, weight: w });
+      if (w) addBodyRecord({ w });
+      renderNumbers();
+      toast('저장했어요');
+    };
+    $('#addInbody').onclick = askInbody;
     $('#mapRetry').onclick = () => { M.loading = null; initMap().then(() => { if (S.haveFix) drawPath(); }); };
+    $('#onbStart').onclick = () => finishOnboard(false);
+    $('#onbSkip').onclick = () => finishOnboard(true);
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && S.status === 'running') {
         if (!S.wake) acquireWake();
         if (S.watchId === null) startWatch();
         saveActive();
-      } else {
-        saveActive();
-      }
+      } else saveActive();
     });
     window.addEventListener('pagehide', saveActive);
-    window.addEventListener('beforeunload', saveActive);
-    $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') { /* 바깥 탭은 닫지 않는다 */ } });
+  }
+
+  /* ── 삭제 ───────────────────────────────────────────────── */
+  function askDelete() {
+    if (!detailRec) return;
+    showModal({
+      title: '이 기록을 지울까요?', body: '지운 기록은 되돌릴 수 없어요.',
+      buttons: [
+        { label: '그만두기', cls: 'btn-soft', onClick: closeModal },
+        {
+          label: '지우기', cls: 'btn-primary', onClick: () => {
+            setRuns(getRuns().filter((r) => String(r.id) !== String(detailRec.id)));
+            detailRec = null; closeModal(); openLog(); toast('기록을 지웠어요');
+          }
+        }
+      ]
+    });
+  }
+
+  /* ── 이어서 달리기 ────────────────────────────────────── */
+  function offerResume(a) {
+    const dist = a.dist || 0;
+    showModal({
+      title: '달리던 기록이 있어요',
+      body: '앱이 닫혀서 기록이 멈췄어요. 이어서 달릴까요?',
+      grid: [
+        { k: '거리', v: fmtDist(dist) + ' km' },
+        { k: '시간', v: fmtClock(a.movingMs || 0) },
+        { k: '시작', v: new Date(a.start).getHours() + ':' + String(new Date(a.start).getMinutes()).padStart(2, '0') }
+      ],
+      buttons: [
+        {
+          label: '이어서 달리기', cls: 'btn-primary', onClick: () => {
+            closeModal();
+            S.status = 'paused'; S.startWall = a.start; S.start = Date.now() - (a.movingMs || 0);
+            S.dist = dist; S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
+            S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
+            S.resumeAt = 0; S.elapsedFrozen = null;
+            renderControls(); renderNumbers(); setStatusChip();
+            showView('run');
+          }
+        },
+        {
+          label: '저장하고 끝내기', cls: 'btn-soft', onClick: () => {
+            closeModal();
+            S.status = 'paused'; S.startWall = a.start; S.start = Date.now() - (a.movingMs || 0);
+            S.dist = dist; S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
+            S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
+            S.elapsedFrozen = null;
+            const r = finishRun(); if (r) openLog();
+          }
+        }
+      ],
+      mini: { label: '그냥 버리기', onClick: () => { clearActive(); closeModal(); } }
+    });
   }
 
   /* ── 시작 ───────────────────────────────────────────────── */
@@ -1008,18 +1391,15 @@
     $('#tgVoice').classList.toggle('on', S.setting.voice);
     $('#tgVib').classList.toggle('on', S.setting.vib);
     bind();
-    renderControls();
-    renderNumbers();
-    setStatusChip();
-    updateWakeHint();
-    syncGoalChips();
+    renderControls(); renderNumbers(); setStatusChip(); updateWakeHint(); syncGoalChips();
     if (ttsOk()) {
       refreshVoices();
       try { window.speechSynthesis.addEventListener('voiceschanged', refreshVoices); } catch (e) { }
     }
     initMap();
+    renderLog();
+    maybeOnboard();
 
-    // 이미 위치 권한이 허용돼 있으면 지도를 지난 자리로 조용히 옮긴다
     if (navigator.permissions && navigator.permissions.query) {
       navigator.permissions.query({ name: 'geolocation' }).then((p) => {
         if (p.state === 'granted') {
@@ -1032,13 +1412,7 @@
     }
 
     const a = loadActive();
-    if (a) setTimeout(() => offerResume(a), 500);
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => { });
-      });
-    }
+    if (a) setTimeout(() => offerResume(a), 600);
   }
 
   document.addEventListener('DOMContentLoaded', boot);
