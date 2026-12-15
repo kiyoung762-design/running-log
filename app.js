@@ -694,6 +694,8 @@
 
   /* ── 유튜브 음악 ───────────────────────────────────────── */
   const YT = { player: null, ready: false, playing: false, vol: 70, name: '', kind: null, list: null, video: null, errors: 0 };
+  window.__dbg = () => ({ playing: YT.playing, state: YT.player && YT.player.getPlayerState ? YT.player.getPlayerState() : null,
+    t: YT.player && YT.player.getCurrentTime ? YT.player.getCurrentTime() : null, err: YT.errors, kind: YT.kind, name: YT.name });
 
   function loadYT() {
     if (window.YT && window.YT.Player) return Promise.resolve(true);
