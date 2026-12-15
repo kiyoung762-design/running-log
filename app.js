@@ -14,6 +14,8 @@
   const LS_BODY = 'runlog.body.v1';
   const LS_BADGES = 'runlog.badges.v1';
   const LS_WX = 'runlog.weather.v1';
+  const LS_COURSES = 'runlog.courses.v1';
+  const LS_WEEKREP = 'runlog.weekrep.v1';
   const VERSION = '1.0';
   const DEFAULT_CENTER = { lat: 35.1547, lng: 126.8530 };   // 광주
   const ACC_MAX = 45;      // m — 이보다 부정확한 위치는 경로에 넣지 않는다
@@ -578,7 +580,7 @@
     rec.newBadges = checkBadges();
     stopWatch(); releaseWake(); clearActive();
     resetRun(); renderControls(); renderNumbers(); setStatusChip(); updateWakeHint();
-    renderStreak(); renderBadgeBox();
+    renderStreak(); renderBadgeBox(); renderCourses();
     loadWeather(false);
     const goalOk = (rec.goal > 0 && rec.dist >= rec.goal * 1000) || !!(rec.dest && rec.dest.arrived);
     speak(`수고하셨어요. ${(rec.dist / 1000).toFixed(2)}킬로미터, ${spokenTime(rec.moving)} 기록했어요.` +
@@ -917,7 +919,7 @@
     });
 
     $('#logCount').textContent = runs.length ? `${runs.length}회` : '';
-    renderStreak(); renderBadgeBox();
+    renderStreak(); renderBadgeBox(); renderCourses();
     $('#summary').innerHTML = `
       <div class="sumbox accent"><span class="k">이번 주</span><b>${fmtDist(wD)}<i>km</i></b>
         <span class="sub">${wN}회 · ${wK.toLocaleString('ko-KR')}kcal</span></div>
@@ -1105,7 +1107,7 @@
 
     if (pts.length > 1) {
       const proj = await paintTileMap(g, box, pts);
-      if (proj) { paintRoute(g, pts, proj, C); drawTileCredit(g, box, C); }
+      if (proj) { drawHeartMark(g, box); paintRoute(g, pts, proj, C); drawTileCredit(g, box, C); }
       else paintRouteArt(g, box, pts, C);      // 지도가 안 되면 기존 라인 아트
     } else {
       g.fillStyle = C.FAINT; g.font = C.F(600, 34); g.textAlign = 'center';
@@ -1177,6 +1179,42 @@
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
     g.fillStyle = C.INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+  }
+
+  function heartPath(g, cx, cy, w) {
+    const s = w / 32;
+    g.beginPath();
+    g.moveTo(cx, cy + 12 * s);
+    g.bezierCurveTo(cx - 19 * s, cy - 2 * s, cx - 13 * s, cy - 17 * s, cx, cy - 8 * s);
+    g.bezierCurveTo(cx + 13 * s, cy - 17 * s, cx + 19 * s, cy - 2 * s, cx, cy + 12 * s);
+    g.closePath();
+  }
+
+  // 지도 위에 크고 흐린 심장 — 경로·글자를 방해하지 않게 낮은 투명도로만
+  function drawHeartMark(g, box) {
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2 + 10;
+    const w = Math.min(box.w, box.h) * 1.15;
+    g.save();
+    g.globalAlpha = 0.13;
+    heartPath(g, cx, cy, w);
+    g.fillStyle = '#ff4d14';
+    g.fill();
+    g.globalAlpha = 0.30;
+    g.lineWidth = 6; g.strokeStyle = '#ff4d14';
+    g.stroke();
+    // 맥박선
+    g.globalAlpha = 0.26;
+    g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round';
+    const px0 = cx - w * 0.42, px1 = cx + w * 0.42, py = cy - w * 0.02;
+    g.beginPath();
+    g.moveTo(px0, py);
+    g.lineTo(cx - w * 0.14, py);
+    g.lineTo(cx - w * 0.07, py - w * 0.16);
+    g.lineTo(cx + w * 0.01, py + w * 0.15);
+    g.lineTo(cx + w * 0.08, py - w * 0.05);
+    g.lineTo(px1, py - w * 0.05);
+    g.stroke();
+    g.restore();
   }
 
   function drawTileCredit(g, box, C) {
@@ -1498,6 +1536,7 @@
     $('#openSettings').onclick = () => { renderSettings(); showView('settings'); };
     $('#deleteBtn').onclick = askDelete;
     $('#detailCard').onclick = () => { if (detailRec) showResult(detailRec); };
+    $('#detailCourse').onclick = () => { if (detailRec) askSaveCourse(detailRec); };
     document.querySelectorAll('#goalChips button').forEach((b) => { b.onclick = () => setGoal(Number(b.dataset.goal)); });
     $('#goalCustom').onclick = askGoalCustom;
     $('#goalDest').onclick = askDestPick;
@@ -1600,6 +1639,217 @@
       ],
       mini: { label: '그냥 버리기', onClick: () => { clearActive(); closeModal(); } }
     });
+  }
+
+  /* ── 주간 리포트 ──────────────────────────────────────── */
+  function weekStartOf(ts) {
+    const d = new Date(ts); d.setHours(0, 0, 0, 0);
+    const day = (d.getDay() + 6) % 7;          // 월요일이 주의 시작
+    d.setDate(d.getDate() - day);
+    return d.getTime();
+  }
+  function weekAgg(list) {
+    let dist = 0, ms = 0, kcal = 0;
+    list.forEach((r) => { dist += r.dist || 0; ms += r.moving || 0; kcal += kcalOf(r); });
+    return { n: list.length, dist, ms, kcal };
+  }
+  function maybeWeeklyReport() {
+    const runs = getRuns();
+    if (!runs.length) return;
+    const thisWeek = weekStartOf(Date.now());
+    const from = thisWeek - 7 * 86400000;
+    const list = runs.filter((r) => r.start >= from && r.start < thisWeek);
+    if (!list.length) return;                  // 뛴 기록이 없는 주는 조용히 넘어간다
+    const key = localDateKey(from);
+    if (read(LS_WEEKREP, '') === key) return;
+    write(LS_WEEKREP, key);
+    showWeekReport(list, from, thisWeek);
+  }
+  function drawWeekCard(list, from, to) {
+    const W = 1080, H = 1350;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const INK = '#111417', SUB = '#6b7280', FAINT = '#9ca3af';
+    const F = (w, s) => `${w} ${s}px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
+    const P = 80;
+
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    const grad = g.createLinearGradient(0, 0, 0, H * 0.7);
+    grad.addColorStop(0, '#eefaf2'); grad.addColorStop(0.5, '#f7fdf9'); grad.addColorStop(1, '#ffffff');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H * 0.7);
+
+    const a = weekAgg(list);
+    const prevFrom = from - 7 * 86400000;
+    const prev = weekAgg(getRuns().filter((r) => r.start >= prevFrom && r.start < from));
+    const diff = a.dist - prev.dist;
+
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = SUB; g.font = F(600, 27); g.fillText('오늘도', P, 96);
+    g.fillStyle = INK; g.font = F(800, 56); g.fillText('심장 ON', P, 156);
+    g.fillStyle = '#16a34a'; g.fillRect(P + g.measureText('심장 ON').width + 14, 112, 13, 13);
+
+    const fmtD = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}.`; };
+    g.fillStyle = SUB; g.font = F(600, 30); g.textAlign = 'right';
+    g.fillText(`지난주 · ${fmtD(from)} ~ ${fmtD(to - 1)}`, W - P, 122);
+    g.textAlign = 'left';
+
+    g.fillStyle = '#16a34a'; g.font = F(700, 34);
+    g.fillText('지난주 리포트', P, 250);
+
+    const total = (a.dist / 1000).toFixed(1);
+    g.fillStyle = INK; g.font = F(800, 200);
+    const tw = g.measureText(total).width;
+    g.fillText(total, P - 6, 440);
+    g.fillStyle = SUB; g.font = F(700, 52);
+    g.fillText('km', P + tw + 8, 440);
+
+    const cheer = a.n >= 3 ? `우와, 지난주에 ${a.n}번 달렸어요!` : `지난주에 ${a.n}번 달렸어요.`;
+    g.fillStyle = INK; g.font = F(700, 44); g.fillText(cheer, P, 530);
+    const cmp = !prev.n ? '비교할 지난주 기록은 없어요'
+      : diff > 0 ? `그 전 주보다 ${(diff / 1000).toFixed(1)}km 더 뛰었어요`
+        : diff < 0 ? `그 전 주보다 ${Math.abs(diff / 1000).toFixed(1)}km 적어요`
+          : '그 전 주와 똑같이 뛰었어요';
+    g.fillStyle = FAINT; g.font = F(600, 30); g.fillText(cmp, P, 580);
+
+    const stats = [['횟수', `${a.n}회`], ['시간', fmtClock(a.ms)], ['칼로리', a.kcal.toLocaleString('ko-KR') + ' kcal']];
+    let x = P;
+    stats.forEach(([k, v]) => {
+      g.fillStyle = FAINT; g.font = F(600, 28); g.fillText(k, x, 700);
+      g.fillStyle = INK; g.font = F(700, 52); g.fillText(v, x, 762);
+      x += 330;
+    });
+
+    const byDay = [0, 0, 0, 0, 0, 0, 0];
+    list.forEach((r) => { const d = new Date(r.start); const i = (d.getDay() + 6) % 7; byDay[i] += r.dist || 0; });
+    const maxD = Math.max.apply(null, byDay.concat([1]));
+    const bx0 = P, by0 = 860, bw = W - P * 2, bh = 170, gap = 22;
+    const dayW = (bw - gap * 6) / 7;
+    ['월', '화', '수', '목', '금', '토', '일'].forEach((dn, i) => {
+      const x0 = bx0 + i * (dayW + gap);
+      g.fillStyle = '#eef0f3'; g.fillRect(x0, by0, dayW, bh);
+      const hh = Math.round(bh * (byDay[i] / maxD));
+      if (hh > 0) { g.fillStyle = '#16a34a'; g.fillRect(x0, by0 + bh - hh, dayW, hh); }
+      g.fillStyle = byDay[i] ? INK : FAINT; g.font = F(700, 24); g.textAlign = 'center';
+      g.fillText(dn, x0 + dayW / 2, by0 + bh + 34);
+      g.textAlign = 'left';
+    });
+
+    g.fillStyle = FAINT; g.font = F(600, 26);
+    g.fillText('지난주 · 달린 기록', P, H - 62);
+    g.textAlign = 'right';
+    g.fillStyle = INK; g.font = F(700, 28);
+    g.fillText('오늘도 심장 ON', W - P, H - 62);
+    g.textAlign = 'left';
+    return cv;
+  }
+  function showWeekReport(list, from, to) {
+    const cv = drawWeekCard(list, from, to);
+    const url = cv.toDataURL('image/png');
+    cv.toBlob((blob) => {
+      const file = new File([blob], `심장ON-주간-${localDateKey(from)}.png`, { type: 'image/png' });
+      showModal({
+        title: '지난주 리포트',
+        body: '한 주 동안 이만큼 뛰었어요. 이미지로 남겨 보세요.',
+        html: `<img class="resultcard" src="${url}" alt="지난주 리포트">`,
+        buttons: [
+          { label: '이미지 저장', cls: 'btn-primary', onClick: () => downloadFile(file) },
+          { label: '닫기', cls: 'btn-soft', onClick: closeModal }
+        ]
+      });
+    }, 'image/png');
+  }
+
+  /* ── 코스(내 코스 · 추천 장소) ────────────────────────── */
+  /* 추천 장소는 카카오 장소검색으로 실제 좌표를 확인한 곳만 넣는다. */
+  const CURATED = [
+    { name: '풍영정천', lat: 35.1771, lng: 126.81237, note: '광산구 월곡동 · 하천 산책로' },
+    { name: '상무시민공원', lat: 35.15353, lng: 126.84091, note: '서구 치평동 · 공원 둘레' },
+    { name: '광주천', lat: 35.1683, lng: 126.86422, note: '서구 동천동 · 도심 하천' },
+    { name: '승촌보', lat: 35.06533, lng: 126.76158, note: '남구 승촌동 · 영산강 자전거길' },
+    { name: '광주호호수생태원', lat: 35.18497, lng: 127.00046, note: '북구 충효동 · 호수 둘레' }
+  ];
+
+  function getCourses() {
+    const v = read(LS_COURSES, []);
+    return Array.isArray(v) ? v : [];
+  }
+  function askSaveCourse(rec) {
+    if (!rec || !rec.pts || rec.pts.length < 2) { toast('경로가 없어 코스로 저장할 수 없어요'); return; }
+    const d = new Date(rec.start);
+    const dflt = `${d.getMonth() + 1}월 ${d.getDate()}일 코스`;
+    showModal({
+      title: '내 코스에 저장',
+      body: `${fmtDist(rec.dist)}km 경로를 담아 두면 지도에서 다시 볼 수 있어요.`,
+      html: `<div class="dsearch"><input id="courseName" type="text" value="${escapeHtml(dflt)}" maxlength="24" placeholder="코스 이름"></div>`,
+      buttons: [
+        {
+          label: '저장', cls: 'btn-primary', onClick: () => {
+            const el = $('#courseName');
+            const name = ((el && el.value) || dflt).trim().slice(0, 24) || dflt;
+            const list = getCourses().filter((c) => c.id !== 'c' + rec.id);
+            list.unshift({ id: 'c' + rec.id, name, dist: rec.dist, pts: rec.pts, at: rec.start });
+            write(LS_COURSES, list.slice(0, 20));
+            closeModal(); renderCourses(); toast('내 코스에 담았어요');
+          }
+        },
+        { label: '취소', cls: 'btn-soft', onClick: closeModal }
+      ]
+    });
+    setTimeout(() => { const i = $('#courseName'); if (i) { i.focus(); i.select(); } }, 120);
+  }
+  function renderCourses() {
+    const box = $('#courseBox');
+    if (!box) return;
+    const mine = getCourses();
+    const mineRows = mine.length
+      ? mine.map((c) => `<button class="crow" data-c="${escapeHtml(c.id)}">
+          <span class="cn">${escapeHtml(c.name)}</span>
+          <span class="cd">${fmtDist(c.dist)}km · ${new Date(c.at).getMonth() + 1}/${new Date(c.at).getDate()}</span>
+        </button>`).join('')
+      : '<p class="fine" style="margin:0 0 2px">기록 상세에서 「이 코스를 내 코스에 저장」을 누르면 여기에 쌓여요.</p>';
+    const recRows = CURATED.map((p, i) => `<button class="crow" data-p="${i}">
+        <span class="cn">${escapeHtml(p.name)}</span>
+        <span class="cd">${escapeHtml(p.note)}</span>
+      </button>`).join('');
+    box.innerHTML = `<div class="bhead"><span class="sect" style="margin:0">코스</span>
+      <button class="blink" id="courseHelp">설명</button></div>
+      <div class="ctitle">내 코스</div>${mineRows}
+      <div class="ctitle">광주 추천 장소</div>${recRows}`;
+    box.querySelectorAll('[data-c]').forEach((b) => {
+      b.onclick = () => {
+        const c = getCourses().find((x) => x.id === b.dataset.c);
+        if (c) showCourseOnMap(c);
+      };
+    });
+    box.querySelectorAll('[data-p]').forEach((b) => {
+      b.onclick = () => {
+        const p = CURATED[Number(b.dataset.p)];
+        if (!p) return;
+        setDest({ lat: p.lat, lng: p.lng, name: p.name });
+        showView('run');
+        toast(`${p.name}까지 달려 볼까요?`);
+      };
+    });
+    const help = $('#courseHelp');
+    if (help) help.onclick = () => showModal({
+      title: '코스',
+      body: '내 코스는 저장한 경로를 지도에 그대로 띄워 다시 달릴 수 있어요. 추천 장소는 광주에서 실제로 있는 곳이고, 누르면 그곳이 목적지로 잡혀 남은 거리를 알려 드려요.',
+      buttons: [{ label: '닫기', cls: 'btn-soft', onClick: closeModal }]
+    });
+  }
+  function showCourseOnMap(c) {
+    showView('run');
+    if (!M.ok || !M.map) { toast('지도를 불러오지 못했어요'); return; }
+    const path = (c.pts || []).map((p) => new kakao.maps.LatLng(p[0], p[1]));
+    if (!path.length) { toast('경로가 없어요'); return; }
+    if (M.ghost) { M.ghost.setMap(null); M.ghost = null; }
+    M.ghost = new kakao.maps.Polyline({ map: M.map, path, strokeWeight: 7, strokeColor: '#111417', strokeOpacity: .55, strokeStyle: 'dashed' });
+    const b = new kakao.maps.LatLngBounds();
+    path.forEach((p) => b.extend(p));
+    M.map.setBounds(b, 38, 38, 38, 38);
+    setFollow(false);
+    toast(`내 코스 · ${c.name} (${fmtDist(c.dist)}km)`);
   }
 
   /* ── 스트릭 · 배지 ─────────────────────────────────────── */
@@ -1946,6 +2196,7 @@
     initMap();
     renderLog();
     loadWeather(false);
+    setTimeout(maybeWeeklyReport, 1500);
     maybeOnboard();
 
     if (navigator.permissions && navigator.permissions.query) {
