@@ -124,6 +124,66 @@ input{ font-family:inherit; }
 .prow .k{ display:block; font-size:10px; font-weight:700; color:#7fa992; letter-spacing:.04em; margin-bottom:3px; }
 .prow b{ font-size:clamp(20px,6vw,24px); font-weight:800; color:#b6ffd4; letter-spacing:-.01em; font-variant-numeric:tabular-nums; white-space:nowrap; }
 
+/* 목적지까지 버튼 — 목표 칩 아래 한 줄 */
+.goalrow{ flex-wrap:wrap; }
+.gdest{
+  flex:0 0 100%; margin-top:9px; height:38px; border-radius:12px;
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  font-size:13px; font-weight:700; color:var(--accent);
+  background:var(--accent-soft); border:1px dashed rgba(255,77,20,.45);
+}
+.gdest.on{ background:var(--accent); color:#fff; border-style:solid; border-color:var(--accent); }
+
+/* 지도에서 목적지 고르기 안내 */
+.pickhint{
+  position:absolute; left:50%; bottom:14px; transform:translateX(-50%); z-index:5;
+  display:flex; align-items:center; gap:10px; padding:9px 10px 9px 14px;
+  border-radius:999px; background:rgba(17,20,23,.92); color:#fff;
+  font-size:12.5px; font-weight:600; white-space:nowrap;
+  box-shadow:0 6px 18px rgba(16,24,40,.25);
+}
+.pickhint[hidden]{ display:none; }
+.pickhint button{ color:#ffb59b; font-size:12.5px; font-weight:800; padding:2px 6px; }
+
+/* 지도 위 목적지 마커 */
+.destpin{ position:relative; display:flex; flex-direction:column; align-items:center; }
+.destpin .dp-body{
+  width:18px; height:18px; border-radius:50% 50% 50% 0; transform:rotate(-45deg);
+  background:var(--accent); border:3px solid #fff; box-shadow:0 2px 6px rgba(16,24,40,.35);
+}
+.destpin .dp-label{
+  margin-top:6px; max-width:132px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:3px 8px; border-radius:8px; background:rgba(255,255,255,.96);
+  font-size:11px; font-weight:700; color:var(--ink);
+  box-shadow:0 1px 4px rgba(16,24,40,.18);
+}
+
+/* 목적지 방향 바늘 — 지도가 북쪽 기준이라 회전만으로 방향이 맞는다 */
+.me .needle{ position:absolute; left:50%; top:50%; width:44px; height:44px; display:none; transform-origin:50% 50%; pointer-events:none; }
+.me .needle::before{
+  content:''; position:absolute; left:50%; top:-9px; margin-left:-7px;
+  border-left:7px solid transparent; border-right:7px solid transparent;
+  border-bottom:13px solid #ff4d14;
+  filter:drop-shadow(0 1px 2px rgba(16,24,40,.4));
+}
+
+/* 목적지 검색 시트 */
+.dsearch{ display:flex; gap:8px; margin:10px 0 8px; }
+.dsearch input{
+  flex:1; min-width:0; height:44px; padding:0 12px; border-radius:12px;
+  border:1px solid var(--line); background:#fbfbfc; font-size:14.5px;
+}
+.dsearch .btn{ flex:0 0 74px; height:44px; font-size:14px; }
+.dlist{ max-height:250px; overflow:auto; }
+.dlist .drow{
+  display:block; width:100%; text-align:left; padding:9px 10px; border-radius:10px;
+  border-bottom:1px solid var(--line);
+}
+.dlist .drow b{ display:block; font-size:13.5px; font-weight:700; color:var(--ink); }
+.dlist .drow span{ display:block; font-size:11.5px; color:var(--faint); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dlist .drow:active{ background:var(--soft); }
+.dlist .fine{ margin:8px 2px; font-size:12.5px; color:var(--faint); }
+
 /* 음성·진동 토글 — 지도 위 원형 버튼 */
 .tg{
   width:36px; height:36px; border-radius:50%; pointer-events:auto;

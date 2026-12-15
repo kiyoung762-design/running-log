@@ -48,7 +48,11 @@
     wake: null,
     wakeOk: null,
     follow: true,
-    setting: { voice: true, vib: true, goal: 0, music: '' }
+    setting: { voice: true, vib: true, goal: 0, music: '' },
+    dest: null,          // 목적지 { lat, lng, name }
+    dest0: 0,            // 출발할 때 남은 직선거리(m)
+    arrived: false,
+    lastFix: null
   };
 
   const SVG = {
@@ -161,6 +165,7 @@
       localStorage.setItem(LS_ACTIVE, JSON.stringify({
         start: S.startWall, dist: S.dist, movingMs: movingNow(), kmDone: S.kmDone,
         goal: S.goal, halfDone: S.halfDone, goalDone: S.goalDone,
+        dest: S.dest, dest0: S.dest0, arrived: S.arrived,
         pts: S.pts, savedAt: Date.now()
       }));
     } catch (e) { }
@@ -284,7 +289,7 @@
     if (M.loading) return M.loading;
     M.loading = new Promise((resolve) => {
       const s = document.createElement('script');
-      s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(KAKAO_KEY) + '&autoload=false';
+      s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(KAKAO_KEY) + '&autoload=false&libraries=services';
       s.onload = () => { try { window.kakao.maps.load(() => resolve(true)); } catch (e) { resolve(false); } };
       s.onerror = () => resolve(false);
       document.head.appendChild(s);
@@ -316,12 +321,15 @@
     M.poly = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
     const el = document.createElement('div');
     el.className = 'me';
-    el.innerHTML = '<div class="halo"></div><div class="core"></div>';
+    el.innerHTML = '<div class="halo"></div><div class="core"></div><div class="needle"></div>';
     M.me = new kakao.maps.CustomOverlay({
       map: M.map, position: new kakao.maps.LatLng(center.lat, center.lng),
       content: el, yAnchor: .5, xAnchor: .5, zIndex: 5
     });
+    M.needle = el.querySelector('.needle');
     kakao.maps.event.addListener(M.map, 'dragstart', () => setFollow(false));
+    kakao.maps.event.addListener(M.map, 'click', (e) => takePick(e.latLng));
+    drawDest(); updateNeedle();
   }
 
   function setFollow(on) {
@@ -362,6 +370,7 @@
     S.accuracy = acc;
     const first = !S.haveFix;
     S.haveFix = true;
+    S.lastFix = [c.latitude, c.longitude];
     $('#accChip').hidden = acc <= 30;
     updateWakeHint();
 
@@ -390,6 +399,8 @@
     renderNumbers();
     saveActive();
     maybeAnnounce();
+    updateNeedle();
+    checkArrived();
   }
 
   function maybeAnnounce() {
@@ -464,6 +475,7 @@
     S.status = 'idle'; S.start = 0; S.startWall = 0; S.resumeAt = 0; S.movingMs = 0;
     S.dist = 0; S.pts = []; S.kmDone = 0; S.accuracy = null;
     S.elapsedFrozen = null; S.halfDone = false; S.goalDone = false;
+    S.arrived = false; S.dest0 = 0;
     if (M.ok && M.poly) { M.poly.setPath([]); M.casing.setPath([]); }
     setFollow(true);
   }
@@ -477,8 +489,13 @@
     startWatch();
     acquireWake();
     renderControls(); renderNumbers(); setStatusChip();
+    if (S.dest) {
+      S.dest0 = remainM() || 0;
+      updateNeedle();
+      speak(`목적지 ${S.dest.name}까지 ${fmtM(S.dest0)}, 기록을 시작합니다.`);
+    }
     tickLoop(true);
-    speak(S.goal > 0 ? `목표 ${kmText(S.goal)}킬로미터, 기록을 시작합니다.` : '기록을 시작합니다.');
+    if (!S.dest) speak(S.goal > 0 ? `목표 ${kmText(S.goal)}킬로미터, 기록을 시작합니다.` : '기록을 시작합니다.');
   }
 
   function pauseRun(silent) {
@@ -516,9 +533,11 @@
     const short = dist < 50;
     const goalOk = S.goal > 0 && dist >= S.goal * 1000;
     showModal({
-      title: short ? '기록이 너무 짧아요' : (goalOk ? '목표 달성! 끝낼까요?' : '달리기를 끝낼까요?'),
+      title: short ? '기록이 너무 짧아요' : (S.dest && S.arrived ? '도착! 끝낼까요?' : (goalOk ? '목표 달성! 끝낼까요?' : '달리기를 끝낼까요?')),
       body: short ? '50m가 안 돼 저장하지 않는 게 좋아요.'
-        : (S.goal > 0 ? `목표 ${kmText(S.goal)}km 중 ${fmtDist(dist)}km 달렸어요.` : '저장하면 기록 목록에 남습니다.'),
+        : (S.dest
+          ? (S.arrived ? `목적지 ${S.dest.name}에 도착했어요.` : `목적지 ${S.dest.name}까지 ${fmtM(remainM())} 남았어요.`)
+          : (S.goal > 0 ? `목표 ${kmText(S.goal)}km 중 ${fmtDist(dist)}km 달렸어요.` : '저장하면 기록 목록에 남습니다.')),
       grid: [
         { k: '거리', v: fmtDist(dist) + ' km' },
         { k: '시간', v: fmtClock(time) },
@@ -549,13 +568,14 @@
       moving: Math.round(moving),
       elapsed: Math.round(elapsed),
       goal: S.goal > 0 ? S.goal : 0,
+      dest: S.dest ? { lat: S.dest.lat, lng: S.dest.lng, name: S.dest.name, arrived: !!S.arrived } : null,
       weight: getProfile().weight || null,
       pts: S.pts.map((p) => [+p[0].toFixed(6), +p[1].toFixed(6), Math.round(p[2])])
     };
     const runs = getRuns(); runs.push(rec); setRuns(runs);
     stopWatch(); releaseWake(); clearActive();
     resetRun(); renderControls(); renderNumbers(); setStatusChip(); updateWakeHint();
-    const goalOk = rec.goal > 0 && rec.dist >= rec.goal * 1000;
+    const goalOk = (rec.goal > 0 && rec.dist >= rec.goal * 1000) || !!(rec.dest && rec.dest.arrived);
     speak(`수고하셨어요. ${(rec.dist / 1000).toFixed(2)}킬로미터, ${spokenTime(rec.moving)} 기록했어요.` +
       (goalOk ? ` 목표 ${kmText(rec.goal)}킬로미터 달성했어요.` : ''));
     return rec;
@@ -577,6 +597,7 @@
     renderKcal();
     renderGoal();
     setStatusChip();
+    updateNeedle();
   }
 
   function renderKcal() {
@@ -595,6 +616,19 @@
     if (!bar) return;
     if (S.status === 'idle') { bar.hidden = true; row.hidden = false; syncGoalChips(); return; }
     row.hidden = true;
+    if (S.dest) {
+      const r = remainM();
+      const d0 = S.dest0 || r || 0;
+      bar.hidden = false;
+      bar.classList.toggle('done', S.arrived);
+      const pct = (r == null || !d0) ? 0 : Math.min(100, Math.max(0, (1 - r / d0) * 100));
+      $('#goalFill').style.width = pct.toFixed(1) + '%';
+      $('#goalText').textContent = (S.arrived ? '도착 · ' : '목적지까지 · ') + S.dest.name;
+      const h = here();
+      const dir = (h && !S.arrived) ? DIR8[Math.round(bearingDeg(h, [S.dest.lat, S.dest.lng]) / 45) % 8] + ' ' : '';
+      $('#goalPct').textContent = S.arrived ? '도착' : (r == null ? '—' : dir + fmtM(r));
+      return;
+    }
     if (!(S.goal > 0)) { bar.hidden = true; return; }
     const pct = Math.min(100, (S.dist / (S.goal * 1000)) * 100);
     bar.hidden = false;
@@ -609,13 +643,17 @@
     if (!chips) return;
     const preset = [0, 3, 5, 10];
     const custom = S.goal > 0 && preset.indexOf(S.goal) < 0;
-    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.goal) === S.goal && !custom));
+    chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', !S.dest && Number(b.dataset.goal) === S.goal && !custom));
     const cb = $('#goalCustom');
-    cb.classList.toggle('on', custom);
+    cb.classList.toggle('on', !S.dest && custom);
     cb.textContent = custom ? kmText(S.goal) + 'km' : '직접';
+    const gd = $('#goalDest'), gl = $('#goalDestLabel');
+    if (gd) gd.classList.toggle('on', !!S.dest);
+    if (gl) gl.textContent = S.dest ? (S.dest.name.length > 12 ? S.dest.name.slice(0, 12) + '…' : S.dest.name) : '목적지까지';
   }
 
   function setGoal(km) {
+    if (S.dest) clearDest();
     S.goal = km > 0 ? Math.min(99, Math.round(km * 10) / 10) : 0;
     S.setting.goal = S.goal; saveSetting(); syncGoalChips();
   }
@@ -952,6 +990,7 @@
     const body = bodyAt(rec.start);
     const bmi = body && body.w ? bmiNow(body.w) : null;
     const bits = [];
+    if (rec.dest) bits.push(`목적지 ${rec.dest.name}` + (rec.dest.arrived ? ' 도착' : ''));
     if (rec.goal > 0) bits.push(rec.dist >= rec.goal * 1000 ? `목표 ${kmText(rec.goal)}km 달성` : `목표 ${kmText(rec.goal)}km 중 ${fmtDist(rec.dist)}km`);
     if (body && body.w) bits.push(`체중 ${body.w}kg`);
     if (bmi) bits.push(`BMI ${bmi.toFixed(1)}`);
@@ -1235,7 +1274,8 @@
 
     // 발치
     g.fillStyle = FAINT; g.font = F(600, 26);
-    const goalTxt = rec.goal > 0 ? `목표 ${kmText(rec.goal)}km · ` : '';
+    const goalTxt = rec.dest ? `목적지 ${rec.dest.name}${rec.dest.arrived ? ' 도착' : ''} · `
+      : (rec.goal > 0 ? `목표 ${kmText(rec.goal)}km · ` : '');
     g.fillText(goalTxt + '달린 기록', P, H - 62);
     g.textAlign = 'right';
     g.fillStyle = INK; g.font = F(700, 28);
@@ -1449,6 +1489,8 @@
     $('#detailCard').onclick = () => { if (detailRec) showResult(detailRec); };
     document.querySelectorAll('#goalChips button').forEach((b) => { b.onclick = () => setGoal(Number(b.dataset.goal)); });
     $('#goalCustom').onclick = askGoalCustom;
+    $('#goalDest').onclick = askDestPick;
+    $('#pickCancel').onclick = () => { M.pick = false; $('#pickHint').hidden = true; };
     $('#openMusic').onclick = openMusic;
     $('#recenter').onclick = () => {
       setFollow(true);
@@ -1527,8 +1569,9 @@
             S.status = 'paused'; S.startWall = a.start; S.start = Date.now() - (a.movingMs || 0);
             S.dist = dist; S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
             S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
+            S.dest = a.dest || null; S.dest0 = a.dest0 || 0; S.arrived = !!a.arrived;
             S.resumeAt = 0; S.elapsedFrozen = null;
-            renderControls(); renderNumbers(); setStatusChip();
+            drawDest(); renderControls(); renderNumbers(); setStatusChip();
             showView('run');
           }
         },
@@ -1538,6 +1581,7 @@
             S.status = 'paused'; S.startWall = a.start; S.start = Date.now() - (a.movingMs || 0);
             S.dist = dist; S.movingMs = a.movingMs || 0; S.pts = a.pts || []; S.kmDone = a.kmDone || 0;
             S.goal = a.goal || 0; S.halfDone = !!a.halfDone; S.goalDone = !!a.goalDone;
+            S.dest = a.dest || null; S.dest0 = a.dest0 || 0; S.arrived = !!a.arrived;
             S.elapsedFrozen = null;
             const r = finishRun(); if (r) openLog();
           }
@@ -1545,6 +1589,157 @@
       ],
       mini: { label: '그냥 버리기', onClick: () => { clearActive(); closeModal(); } }
     });
+  }
+
+  /* ── 목적지 러닝 ────────────────────────────────────────── */
+  const ARRIVE_M = 50;
+  const DIR8 = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+  const escapeHtml = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmtM = (m) => (m == null ? '—' : (m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm'));
+
+  function bearingDeg(from, to) {
+    const r = Math.PI / 180;
+    const y = Math.sin((to[1] - from[1]) * r) * Math.cos(to[0] * r);
+    const x = Math.cos(from[0] * r) * Math.sin(to[0] * r) - Math.sin(from[0] * r) * Math.cos(to[0] * r) * Math.cos((to[1] - from[1]) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  }
+  function here() {
+    const p = S.pts[S.pts.length - 1];
+    return p ? [p[0], p[1]] : S.lastFix;
+  }
+  function remainM() {
+    const h = here();
+    if (!S.dest || !h) return null;
+    return haversine(h, [S.dest.lat, S.dest.lng]);
+  }
+  function updateNeedle() {
+    if (!M.needle) return;
+    const h = here();
+    if (!S.dest || !h || S.arrived) { M.needle.style.display = 'none'; return; }
+    const b = bearingDeg(h, [S.dest.lat, S.dest.lng]);
+    M.needle.style.display = 'block';
+    M.needle.style.transform = `translate(-50%,-50%) rotate(${b}deg)`;
+  }
+  function drawDest() {
+    if (!M.ok || !M.map) return;
+    if (M.destOv) { M.destOv.setMap(null); M.destOv = null; }
+    if (!S.dest) return;
+    const el = document.createElement('div');
+    el.className = 'destpin';
+    el.innerHTML = `<span class="dp-body"></span><span class="dp-label">${escapeHtml(S.dest.name)}</span>`;
+    M.destOv = new kakao.maps.CustomOverlay({
+      map: M.map, position: new kakao.maps.LatLng(S.dest.lat, S.dest.lng),
+      content: el, yAnchor: 1, xAnchor: .5, zIndex: 6
+    });
+  }
+  function setDest(d) {
+    S.dest = { lat: d.lat, lng: d.lng, name: d.name || '목적지' };
+    S.arrived = false; S.dest0 = 0;
+    if (S.goal) { S.goal = 0; S.setting.goal = 0; saveSetting(); }
+    drawDest(); syncGoalChips(); renderGoal(); setStatusChip(); updateNeedle();
+    if (M.map && S.status === 'idle') {
+      M.map.setCenter(new kakao.maps.LatLng(d.lat, d.lng));
+      M.map.setLevel(4);
+    }
+    toast('목적지 · ' + S.dest.name);
+  }
+  function clearDest() {
+    S.dest = null; S.arrived = false; S.dest0 = 0;
+    if (M.destOv) { M.destOv.setMap(null); M.destOv = null; }
+    updateNeedle(); syncGoalChips(); renderGoal();
+  }
+  function askDestPick() {
+    showModal({
+      title: '목적지까지',
+      body: '약속 장소를 정하면 그곳까지 남은 거리와 방향을 알려 드려요. 50m 안에 들어오면 도착이라고 알려 드립니다.',
+      buttons: [
+        { label: '지도에서 고르기', cls: 'btn-primary', onClick: () => { closeModal(); beginMapPick(); } },
+        { label: '이름으로 찾기', cls: 'btn-soft', onClick: () => { closeModal(); askDestSearch(); } }
+      ],
+      mini: S.dest ? { label: '목적지 지우기', onClick: () => { closeModal(); clearDest(); } } : null
+    });
+  }
+  function beginMapPick() {
+    ensureKakao().then((ok) => {
+      if (!ok || !M.map) { toast('지도를 불러오지 못했어요. 이름으로 찾아 주세요.'); return; }
+      M.pick = true;
+      $('#pickHint').hidden = false;
+    });
+  }
+  function takePick(latLng) {
+    if (!M.pick) return;
+    M.pick = false;
+    $('#pickHint').hidden = true;
+    const lat = latLng.getLat(), lng = latLng.getLng();
+    setDest({ lat, lng, name: '고른 지점' });
+    reverseName(lat, lng).then((n) => {
+      if (n && S.dest && S.dest.lat === lat && S.dest.lng === lng) {
+        S.dest.name = n; drawDest(); renderGoal();
+      }
+    }).catch(() => { });
+  }
+  function reverseName(lat, lng) {
+    return new Promise((resolve) => {
+      try {
+        if (!kakao.maps.services) return resolve('');
+        new kakao.maps.services.Geocoder().coord2Address(lng, lat, (res, st) => {
+          if (st !== kakao.maps.services.Status.OK || !res.length) return resolve('');
+          const a = res[0].road_address || res[0].address;
+          if (!a) return resolve('');
+          resolve(a.road_name || a.address_name || '');
+        });
+      } catch (e) { resolve(''); }
+    });
+  }
+  function askDestSearch() {
+    showModal({
+      title: '목적지 찾기',
+      body: '장소 이름이나 주소를 넣어 주세요. 예: 광주시청, 상무지구역',
+      html: '<div class="dsearch"><input id="destQ" type="text" placeholder="장소 이름" autocomplete="off" enterkeyhint="search"><button class="btn btn-primary" id="destGo">찾기</button></div><div class="dlist" id="destList"></div>',
+      buttons: [{ label: '닫기', cls: 'btn-soft', onClick: closeModal }],
+      after: (sheet) => {
+        const q = sheet.querySelector('#destQ');
+        const go = () => runDestSearch(q.value.trim());
+        sheet.querySelector('#destGo').onclick = go;
+        q.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } };
+        setTimeout(() => q.focus(), 120);
+      }
+    });
+  }
+  async function runDestSearch(q) {
+    if (!q) { toast('무엇을 찾을까요?'); return; }
+    const ok = await ensureKakao();
+    const box = $('#destList');
+    if (!ok || !kakao.maps.services) { if (box) box.innerHTML = '<p class="fine">검색을 쓸 수 없어요. 지도에서 골라 주세요.</p>'; return; }
+    if (box) box.innerHTML = '<p class="fine">찾는 중…</p>';
+    new kakao.maps.services.Places().keywordSearch(q, (data, status) => {
+      const host = $('#destList');
+      if (!host) return;
+      if (status !== kakao.maps.services.Status.OK || !data.length) {
+        host.innerHTML = '<p class="fine">찾지 못했어요. 다른 이름으로 해 보세요.</p>';
+        return;
+      }
+      host.innerHTML = data.slice(0, 8).map((d, i) =>
+        `<button class="drow" data-i="${i}"><b>${escapeHtml(d.place_name)}</b><span>${escapeHtml(d.road_address_name || d.address_name)}</span></button>`
+      ).join('');
+      host.querySelectorAll('.drow').forEach((b) => {
+        b.onclick = () => {
+          const d = data[Number(b.dataset.i)];
+          setDest({ lat: Number(d.y), lng: Number(d.x), name: d.place_name });
+          closeModal();
+        };
+      });
+    });
+  }
+  function checkArrived() {
+    if (S.status !== 'running' || !S.dest || S.arrived) return;
+    const r = remainM();
+    if (r == null || r > ARRIVE_M) return;
+    S.arrived = true; S.goalDone = true;
+    vibrate([180, 90, 180, 90, 320]);
+    speak('목적지에 도착했어요! 수고하셨어요.');
+    toast('목적지에 도착했어요');
+    updateNeedle(); renderGoal(); setStatusChip();
   }
 
   /* ── 시작 ───────────────────────────────────────────────── */
