@@ -1053,6 +1053,7 @@
     roundRect(g, bx, by, bw, bh, r);
     g.fillStyle = '#eef1f4'; g.fill();
     g.clip();
+    g.translate(bx, by);                       // 안쪽은 상자 기준 좌표로 그린다
 
     if (pts.length > 1) {
       const proj = await paintTileMap(g, box, pts);
@@ -1060,7 +1061,7 @@
       else paintRouteArt(g, box, pts, C);      // 지도가 안 되면 기존 라인 아트
     } else {
       g.fillStyle = C.FAINT; g.font = C.F(600, 34); g.textAlign = 'center';
-      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
+      g.fillText('경로 기록 없음', bw / 2, bh / 2);
       g.textAlign = 'left';
     }
     g.restore();
@@ -1108,7 +1109,7 @@
     });
     if (canFilter) g.filter = 'none';
     g.fillStyle = 'rgba(255,255,255,.20)';                       // 지도는 살짝 눌러 두고 경로가 튀게
-    g.fillRect(box.x, box.y, box.w, box.h);
+    g.fillRect(0, 0, box.w, box.h);
     return { left, top, z };
   }
 
@@ -1131,7 +1132,7 @@
   }
 
   function drawTileCredit(g, box, C) {
-    const x = box.x + box.w - 20, y = box.y + box.h - 18;
+    const x = box.w - 20, y = box.h - 18;
     g.font = C.F(600, 19); g.textAlign = 'right';
     g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.9)';
     g.strokeText('© OpenStreetMap', x, y);
@@ -1142,8 +1143,8 @@
 
   // 지도가 없을 때의 기존 라인 아트
   function paintRouteArt(g, box, pts, C) {
-    const { x: bx, y: by, w: bw, h: bh } = box;
-    g.fillStyle = '#f6f7f9'; g.fillRect(bx, by, bw, bh);
+    const bw = box.w, bh = box.h;
+    g.fillStyle = '#f6f7f9'; g.fillRect(0, 0, bw, bh);
     let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
     pts.forEach((p) => {
       if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
@@ -1151,14 +1152,14 @@
     });
     if (pts.length < 2) {
       g.fillStyle = C.FAINT; g.font = C.F(600, 34); g.textAlign = 'center';
-      g.fillText('경로 기록 없음', bx + bw / 2, by + bh / 2);
+      g.fillText('경로 기록 없음', bw / 2, bh / 2);
       g.textAlign = 'left';
       return;
     }
     const pad = 62;
     const spanLat = Math.max(maxLat - minLat, 1e-6), spanLng = Math.max(maxLng - minLng, 1e-6);
     const k = Math.min((bw - pad * 2) / spanLng, (bh - pad * 2) / spanLat);
-    const offX = bx + (bw - spanLng * k) / 2, offY = by + (bh - spanLat * k) / 2;
+    const offX = (bw - spanLng * k) / 2, offY = (bh - spanLat * k) / 2;
     const XY = (p) => [offX + (p[1] - minLng) * k, offY + (maxLat - p[0]) * k];
 
     const path = pts.map(XY);
