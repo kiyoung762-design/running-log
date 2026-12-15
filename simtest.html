@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>런기록 시뮬레이션 테스트</title>
+<style>html,body{margin:0;height:100%;background:#e9ebee}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff}</style>
+</head><body>
+<iframe id="f" src="./index.html"></iframe>
+<script>
+/* 앱을 그대로 띄우고, 그 안에서만 위치·시계를 가짜로 바꿔 달리기를 재현한다. */
+const f = document.getElementById('f');
+f.addEventListener('load', () => {
+  const w = f.contentWindow;
+  try { install(w); } catch (e) { document.title = 'inject fail: ' + e.message; }
+});
+
+function install(w) {
+  const realNow = w.Date.now.bind(w.Date);
+  w.__off = 0;
+  w.Date.now = () => realNow() + w.__off;
+
+  const base = [35.1547, 126.8530];
+  const dLat = 0.002695, dLng = 0.003296;     // 약 300m
+  const route = [];
+  const N = 18;
+  for (let i = 0; i <= N; i++) route.push([base[0], base[1] + dLng * i / N]);
+  for (let i = 1; i <= N; i++) route.push([base[0] + dLat * i / N, base[1] + dLng]);
+  for (let i = 1; i <= N; i++) route.push([base[0] + dLat, base[1] + dLng - dLng * i / N]);
+  for (let i = 1; i <= N; i++) route.push([base[0] + dLat - dLat * i / N, base[1]]);
+  w.__route = route;
+
+  let idx = 0;
+  const emit = (cb) => {
+    const p = route[idx % route.length];
+    const loop = Math.floor(idx / route.length);
+    const j = loop * 0.00004;
+    idx++;
+    cb({ coords: { latitude: p[0] + j, longitude: p[1] + j, accuracy: 6, speed: 2.8, heading: 90 }, timestamp: w.Date.now() });
+  };
+  w.navigator.geolocation.watchPosition = function (cb) {
+    w.__watch = w.setInterval(() => { w.__off += 6000; emit(cb); }, 500);
+    emit(cb);
+    return 1;
+  };
+  w.navigator.geolocation.clearWatch = function () { w.clearInterval(w.__watch); };
+  w.navigator.geolocation.getCurrentPosition = function (cb) {
+    cb({ coords: { latitude: base[0], longitude: base[1], accuracy: 6 }, timestamp: w.Date.now() });
+  };
+
+  w.__spoken = [];
+  const orig = w.speechSynthesis.speak.bind(w.speechSynthesis);
+  w.speechSynthesis.speak = function (u) { w.__spoken.push(u.text); try { orig(u); } catch (e) { } };
+  w.document.title = 'sim ok · ' + route.length + ' pts';
+}
+</script>
+</body></html>
