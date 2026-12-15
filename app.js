@@ -1233,15 +1233,15 @@
     const cx = box.w / 2, cy = box.h / 2 + 10;      // 상자 기준 좌표(문맥이 이미 옮겨져 있다)
     const w = Math.min(box.w, box.h) * 1.15;
     g.save();
-    g.globalAlpha = 0.12;
+    g.globalAlpha = 0.15;
     heartPath(g, cx, cy, w);
     g.fillStyle = '#B45309';
     g.fill();
-    g.globalAlpha = 0.26;
+    g.globalAlpha = 0.34;
     g.lineWidth = 6; g.strokeStyle = '#B45309';
     g.stroke();
     // 맥박선
-    g.globalAlpha = 0.22;
+    g.globalAlpha = 0.28;
     g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round';
     const px0 = cx - w * 0.42, px1 = cx + w * 0.42, py = cy - w * 0.02;
     g.beginPath();
@@ -1714,7 +1714,7 @@
     write(LS_WEEKREP, key);
     showWeekReport(list, from, thisWeek);
   }
-  function drawWeekCard(list, from, to) {
+  async function drawWeekCard(list, from, to) {
     const W = 1080, H = 1350;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -1734,9 +1734,17 @@
     const diff = a.dist - prev.dist;
 
     g.textBaseline = 'alphabetic';
-    g.fillStyle = SUB; g.font = F(600, 27); g.fillText('오늘도', P, 96);
-    g.fillStyle = INK; g.font = F(800, 56); g.fillText('심장 ON', P, 156);
-    g.fillStyle = '#16a34a'; g.fillRect(P + g.measureText('심장 ON').width + 14, 112, 13, 13);
+    const icon = await loadIcon();
+    let tx = P;
+    if (icon) {
+      const sz = 76;
+      g.save(); roundRect(g, P, 74, sz, sz, 18); g.clip();
+      g.drawImage(icon, P, 74, sz, sz);
+      g.restore();
+      tx = P + sz + 20;
+    }
+    g.fillStyle = SUB; g.font = F(600, 27); g.fillText('오늘도', tx, 106);
+    g.fillStyle = INK; g.font = F(800, 56); g.fillText('심장 ON', tx, 162);
 
     const fmtD = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}.`; };
     g.fillStyle = SUB; g.font = F(600, 30); g.textAlign = 'right';
@@ -1792,8 +1800,8 @@
     g.textAlign = 'left';
     return cv;
   }
-  function showWeekReport(list, from, to) {
-    const cv = drawWeekCard(list, from, to);
+  async function showWeekReport(list, from, to) {
+    const cv = await drawWeekCard(list, from, to);
     const url = cv.toDataURL('image/png');
     cv.toBlob((blob) => {
       const file = new File([blob], `심장ON-주간-${localDateKey(from)}.png`, { type: 'image/png' });
