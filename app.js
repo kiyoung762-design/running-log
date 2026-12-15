@@ -1218,17 +1218,18 @@
 
   function addBodyRecord(o) {
     const list = getBody();
-    const t = o.t || new Date().toISOString().slice(0, 10);
+    const t = o.t || localDateKey(Date.now());
     const rec = { t, w: o.w || null, smm: o.smm || null, fat: o.fat || null };
     const idx = list.findIndex((x) => x.t === t);
     if (idx >= 0) list[idx] = rec; else list.push(rec);
     write(LS_BODY, list);
-    if (rec.w) setProfile({ weight: rec.w });
+    const newest = getBody()[0];
+    if (rec.w && newest && newest.t === t) setProfile({ weight: rec.w });   // 최신 측정만 현재 체중이 된다
     renderSettings();
   }
 
   function askInbody() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateKey(Date.now());
     showModal({
       title: '인바디 결과 입력',
       body: '결과지에 있는 값을 그대로 넣어 주세요.',
