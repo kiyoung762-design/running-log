@@ -379,3 +379,34 @@ input{ font-family:inherit; }
   .btn{ height:50px; }
   .mapwrap{ min-height:140px; }
 }
+
+/* ── 달리는 동안: 지도를 넓게, 시계판은 지도 위에 겹쳐 ────── */
+#view-run{ position:relative; }
+#view-run.running .mapwrap{ min-height:0; }
+.panel.overlay{
+  position:absolute; left:0; right:0; bottom:0; z-index:6;
+  padding:0 10px calc(8px + var(--safe-b));
+  border-top:0; background:transparent; pointer-events:none;
+}
+.panel.overlay > *{ pointer-events:auto; }
+.panel.overlay .clock{
+  padding:9px 14px 10px; border-radius:16px;
+  box-shadow:0 10px 26px rgba(8,13,10,.32), inset 0 0 0 1px rgba(72,255,150,.18);
+}
+.panel.overlay .dist b{ font-size:clamp(34px,10.4vw,42px); }
+.panel.overlay .tmr{ font-size:clamp(24px,7.6vw,30px); }
+.panel.overlay .clockrow.mid{ margin-top:1px; }
+.panel.overlay .prow{ margin-top:7px; padding-top:7px; gap:10px; }
+.panel.overlay .prow b{ font-size:clamp(17px,5.2vw,20px); }
+.panel.overlay .kcal b{ font-size:13px; }
+.panel.overlay .kcal .base{ display:none; }
+.panel.overlay .goalbar{
+  margin:8px 0 0; padding:7px 11px; border-radius:12px;
+  background:rgba(255,255,255,.95); box-shadow:0 3px 12px rgba(16,24,40,.18);
+}
+.panel.overlay .goalbar .gtxt{ margin-top:4px; }
+.panel.overlay .controls{ margin-top:8px; }
+.panel.overlay .controls .btn{ box-shadow:0 6px 18px rgba(16,24,40,.22); }
+.panel.overlay .hint{ display:none; }
+.panel.overlay .gfill{ background:rgba(17,20,23,.10); }
+#view-run.running .mini{ bottom:auto; top:calc(56px + var(--safe-t)); left:12px; width:112px; height:63px; }

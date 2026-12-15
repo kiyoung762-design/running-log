@@ -712,6 +712,9 @@
 
   function renderControls() {
     const c = $('#controls');
+    const inRun = S.status !== 'idle';
+    $('#view-run').classList.toggle('running', inRun);
+    $('.panel').classList.toggle('overlay', inRun);
     if (S.status === 'idle') {
       c.innerHTML = `<button class="btn btn-primary" id="btnStart">${SVG.play}달리기 시작</button>`;
       $('#btnStart').onclick = startRun;
