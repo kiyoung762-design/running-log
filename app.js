@@ -1062,6 +1062,17 @@
   }
 
   /* ── 결과지 지도(OSM 타일 합성) ────────────────────────── */
+  let ICON_IMG = null;
+  function loadIcon() {
+    if (ICON_IMG) return Promise.resolve(ICON_IMG);
+    return new Promise((res) => {
+      const im = new Image();
+      im.onload = () => { ICON_IMG = im; res(im); };
+      im.onerror = () => res(null);
+      im.src = './logo-mark.png';
+    });
+  }
+
   const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
   const TILE_SIZE = 256;
   const TILE_MAX = 18;
@@ -1117,7 +1128,7 @@
     g.restore();
 
     roundRect(g, bx + .5, by + .5, bw - 1, bh - 1, r);
-    g.strokeStyle = 'rgba(17,20,23,.10)'; g.lineWidth = 1.5; g.stroke();
+    g.strokeStyle = 'rgba(90,70,45,.16)'; g.lineWidth = 1.5; g.stroke();
   }
 
   async function paintTileMap(g, box, pts) {
@@ -1153,12 +1164,12 @@
     if (imgs.filter(Boolean).length < jobs.length * 0.6) return null;
 
     const canFilter = typeof g.filter === 'string';
-    if (canFilter) g.filter = 'grayscale(.32) brightness(1.05) contrast(.97)';
+    if (canFilter) g.filter = 'grayscale(.55) sepia(.25) brightness(1.04) contrast(.95)';
     imgs.forEach((im, i) => {
       if (im) g.drawImage(im, jobs[i].tx * TILE_SIZE - left, jobs[i].ty * TILE_SIZE - top);
     });
     if (canFilter) g.filter = 'none';
-    g.fillStyle = 'rgba(255,255,255,.14)';                       // 지도는 살짝 눌러 두고 경로가 튀게
+    g.fillStyle = 'rgba(250,244,232,.22)';                       // 지도는 살짝 눌러 두고 경로가 튀게
     g.fillRect(0, 0, box.w, box.h);
     return { left, top, z };
   }
@@ -1175,7 +1186,7 @@
     g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
 
     const s0 = path[0], e0 = path[path.length - 1];
-    g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
+    g.fillStyle = '#2F7D4F'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
     g.fillStyle = C.INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
@@ -1195,15 +1206,15 @@
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2 + 10;
     const w = Math.min(box.w, box.h) * 1.15;
     g.save();
-    g.globalAlpha = 0.13;
+    g.globalAlpha = 0.12;
     heartPath(g, cx, cy, w);
-    g.fillStyle = '#ff4d14';
+    g.fillStyle = '#B45309';
     g.fill();
-    g.globalAlpha = 0.30;
-    g.lineWidth = 6; g.strokeStyle = '#ff4d14';
+    g.globalAlpha = 0.26;
+    g.lineWidth = 6; g.strokeStyle = '#B45309';
     g.stroke();
     // 맥박선
-    g.globalAlpha = 0.26;
+    g.globalAlpha = 0.22;
     g.lineWidth = 7; g.lineJoin = 'round'; g.lineCap = 'round';
     const px0 = cx - w * 0.42, px1 = cx + w * 0.42, py = cy - w * 0.02;
     g.beginPath();
@@ -1222,7 +1233,7 @@
     g.font = C.F(600, 19); g.textAlign = 'right';
     g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.9)';
     g.strokeText('© OpenStreetMap', x, y);
-    g.fillStyle = 'rgba(60,72,84,.85)';
+    g.fillStyle = 'rgba(90,72,50,.8)';
     g.fillText('© OpenStreetMap', x, y);
     g.textAlign = 'left';
   }
@@ -1256,7 +1267,7 @@
     g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
 
     const s0 = path[0], e0 = path[path.length - 1];
-    g.fillStyle = '#16a34a'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
+    g.fillStyle = '#2F7D4F'; g.beginPath(); g.arc(s0[0], s0[1], 14, 0, 7); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
     g.fillStyle = C.INK; g.beginPath(); g.arc(e0[0], e0[1], 16, 0, 7); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
@@ -1268,24 +1279,35 @@
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
-    const INK = '#111417', SUB = '#6b7280', FAINT = '#9ca3af', ACC = '#ff4d14';
+    const INK = '#241C12', SUB = '#6B5B47', FAINT = '#9A8A74', ACC = '#C0431A';
     const F = (w, s) => `${w} ${s}px -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 
-    // 바탕
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
-    const grad = g.createLinearGradient(0, 0, 0, H * 0.62);
-    grad.addColorStop(0, '#fff2ec'); grad.addColorStop(0.55, '#fff9f6'); grad.addColorStop(1, '#ffffff');
-    g.fillStyle = grad; g.fillRect(0, 0, W, H * 0.62);
+    // 바탕 — 연한 황토
+    g.fillStyle = '#F7F0E4'; g.fillRect(0, 0, W, H);
+    const grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#F1E6D3'); grad.addColorStop(0.45, '#F7F0E4'); grad.addColorStop(1, '#FBF7EE');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = `rgba(120,92,52,${(Math.random() * 0.035).toFixed(3)})`;
+      g.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+    }
 
     const P = 80;
-    // 머리글 — 오늘도(작게) / 심장 ON(크게)
+    const icon = await loadIcon();
+    // 머리글 — 로고 마크 + 오늘도(작게) / 심장 ON(크게)
     g.textBaseline = 'alphabetic';
+    let tx = P;
+    if (icon) {
+      const sz = 76;
+      g.save(); roundRect(g, P, 74, sz, sz, 18); g.clip();
+      g.drawImage(icon, P, 74, sz, sz);
+      g.restore();
+      tx = P + sz + 20;
+    }
     g.fillStyle = SUB; g.font = F(600, 27);
-    g.fillText('오늘도', P, 96);
+    g.fillText('오늘도', tx, 106);
     g.fillStyle = INK; g.font = F(800, 56);
-    g.fillText('심장 ON', P, 156);
-    const logW = g.measureText('심장 ON').width;
-    g.fillStyle = ACC; g.fillRect(P + logW + 14, 112, 13, 13);
+    g.fillText('심장 ON', tx, 162);
 
     const d = new Date(rec.start);
     const dateStr = `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}요일`;

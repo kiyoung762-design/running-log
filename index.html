@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css?v=17">
+<link rel="stylesheet" href="./app.css?v=18">
 </head>
 <body>
 <div id="app">
@@ -102,7 +102,7 @@
   <!-- ── 기록 ──────────────────────────────────────────────── -->
   <section id="view-log" class="view">
     <header class="head">
-      <div class="brand"><span class="b1">오늘도</span><span class="b2">심장 ON</span></div>
+      <div class="brand"><img class="mark" src="./logo-mark.png" alt=""><span class="btxt"><span class="b1">오늘도</span><span class="b2">심장 ON</span></span></div>
       <span class="head-sub" id="logCount"></span>
       <button class="headbtn" id="openSettings" aria-label="설정">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H2.8a2 2 0 1 1 0-4H3a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.6V4.4a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -198,6 +198,7 @@
 <!-- 처음 설정 -->
 <div class="onb" id="onb" hidden>
   <div class="onbcard">
+    <img class="onbmark" src="./logo-mark.png" alt="">
     <h2>먼저 내 몸을<br>알려 주세요</h2>
     <p class="onbsub">칼로리와 체성분을 계산하는 데 씁니다. 나중에 설정에서 바꿀 수 있어요.</p>
     <div class="onbform">
@@ -218,6 +219,6 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="./app.js?v=17"></script>
+<script src="./app.js?v=18"></script>
 </body>
 </html>
