@@ -297,7 +297,7 @@
     $('#mapFallback').hidden = true;
     const center = lastKnownCenter();
     M.map = new kakao.maps.Map($('#map'), {
-      center: new kakao.maps.LatLng(center.lat, center.lng), level: 16
+      center: new kakao.maps.LatLng(center.lat, center.lng), level: 6
     });
     M.map.setZoomable(false);
     M.casing = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
@@ -564,6 +564,7 @@
     $('#curpace').textContent = S.status === 'running' ? fmtPace(currentPaceSec()) : '—';
     renderKcal();
     renderGoal();
+    setStatusChip();
   }
 
   function renderKcal() {
@@ -968,7 +969,7 @@
     if (!ok) { host.innerHTML = '<div class="map-fallback">지도를 불러오지 못했어요.</div>'; return; }
     if (!$('#view-detail').classList.contains('on')) return;
     const first = rec.pts[0] || [DEFAULT_CENTER.lat, DEFAULT_CENTER.lng];
-    const map = new kakao.maps.Map(host, { center: new kakao.maps.LatLng(first[0], first[1]), level: 15 });
+    const map = new kakao.maps.Map(host, { center: new kakao.maps.LatLng(first[0], first[1]), level: 5 });
     const path = rec.pts.map((p) => new kakao.maps.LatLng(p[0], p[1]));
     new kakao.maps.Polyline({ map, path, strokeWeight: 10, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid' });
     new kakao.maps.Polyline({ map, path, strokeWeight: 6, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
