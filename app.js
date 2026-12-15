@@ -1230,7 +1230,7 @@
 
   // 지도 위에 크고 흐린 심장 — 경로·글자를 방해하지 않게 낮은 투명도로만
   function drawHeartMark(g, box) {
-    const cx = box.x + box.w / 2, cy = box.y + box.h / 2 + 10;
+    const cx = box.w / 2, cy = box.h / 2 + 10;      // 상자 기준 좌표(문맥이 이미 옮겨져 있다)
     const w = Math.min(box.w, box.h) * 1.15;
     g.save();
     g.globalAlpha = 0.12;
