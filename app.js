@@ -2727,6 +2727,16 @@
     });
   }
 
+  /* TEMP-PERM (검증용, 배포 전 제거): ?perm=granted&acc=9 로 권한·정확도를 흉내 낸다 */
+  (function tempPerm() {
+    const m = /[?&]perm=(granted|prompt|denied)/.exec(location.search);
+    if (!m) return;
+    const val = m[1];
+    try { navigator.permissions.query = () => Promise.resolve({ state: val, onchange: null }); } catch (e) { }
+    const a = /[?&]acc=(\d+)/.exec(location.search);
+    if (a) setTimeout(() => onFix({ coords: { latitude: 35.1547, longitude: 126.8530, accuracy: +a[1] } }), 1500);
+  })();
+
   /* ── 시작 ───────────────────────────────────────────────── */
   function boot() {
     loadSetting();
