@@ -391,6 +391,7 @@
     const first = !S.haveFix;
     S.haveFix = true;
     S.lastFix = [c.latitude, c.longitude];
+    if (first) setStatusChip();
     $('#accChip').hidden = acc <= 30;
     updateGpsChip();
     updateWakeHint();
@@ -2726,22 +2727,6 @@
       }
     });
   }
-
-  /* TEMP-PERM (검증용, 배포 전 제거): ?perm=granted&acc=9 로 권한·정확도를 흉내 낸다 */
-  (function tempPerm() {
-    const m = /[?&]perm=(granted|prompt|denied)/.exec(location.search);
-    if (!m) return;
-    const val = m[1];
-    try { navigator.permissions.query = () => Promise.resolve({ state: val, onchange: null }); } catch (e) { }
-    const a = +((/[?&]acc=(\d+)/.exec(location.search) || [0, 9])[1]);
-    const once = /[?&]stale=1/.test(location.search);
-    const fix = { coords: { latitude: 35.1547, longitude: 126.8530, accuracy: a } };
-    if (once) setTimeout(() => onFix(fix), 1200);
-    try {
-      navigator.geolocation.watchPosition = (ok) => { if (!once) setTimeout(() => ok(fix), 800); return 7; };
-      navigator.geolocation.clearWatch = () => { };
-    } catch (e) { }
-  })();
 
   /* ── 시작 ───────────────────────────────────────────────── */
   function boot() {
