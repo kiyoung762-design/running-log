@@ -2733,8 +2733,14 @@
     if (!m) return;
     const val = m[1];
     try { navigator.permissions.query = () => Promise.resolve({ state: val, onchange: null }); } catch (e) { }
-    const a = /[?&]acc=(\d+)/.exec(location.search);
-    if (a) setTimeout(() => onFix({ coords: { latitude: 35.1547, longitude: 126.8530, accuracy: +a[1] } }), 1500);
+    const a = +((/[?&]acc=(\d+)/.exec(location.search) || [0, 9])[1]);
+    const once = /[?&]stale=1/.test(location.search);
+    const fix = { coords: { latitude: 35.1547, longitude: 126.8530, accuracy: a } };
+    if (once) setTimeout(() => onFix(fix), 1200);
+    try {
+      navigator.geolocation.watchPosition = (ok) => { if (!once) setTimeout(() => ok(fix), 800); return 7; };
+      navigator.geolocation.clearWatch = () => { };
+    } catch (e) { }
   })();
 
   /* ── 시작 ───────────────────────────────────────────────── */
