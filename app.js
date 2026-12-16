@@ -376,7 +376,7 @@
     }
     if (S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition(onFix, onFixError, {
-      enableHighAccuracy: true, maximumAge: 0, timeout: 20000
+      enableHighAccuracy: true, maximumAge: 0, timeout: 15000
     });
   }
   function stopWatch() {
@@ -387,10 +387,12 @@
     const c = pos.coords;
     const acc = c.accuracy == null ? 99 : c.accuracy;
     S.accuracy = acc;
+    GPS.fixAt = Date.now(); GPS.acc = acc; GPS.err = 0;
     const first = !S.haveFix;
     S.haveFix = true;
     S.lastFix = [c.latitude, c.longitude];
     $('#accChip').hidden = acc <= 30;
+    updateGpsChip();
     updateWakeHint();
 
     if (S.status !== 'running') { moveMe(c.latitude, c.longitude, first); return; }
@@ -435,17 +437,76 @@
   }
 
   function onFixError(err) {
-    if (err && err.code === 1) {
+    const code = (err && err.code) || 2;
+    GPS.err = code;
+    updateGpsChip();
+    if (code === 1) {
       stopWatch();
       if (S.status !== 'idle') pauseRun(true);
-      showModal({
-        title: '위치 권한을 허용해 주세요',
-        body: '주소창 옆 자물쇠(또는 ⓘ) → 위치 → 허용으로 바꾸면 기록할 수 있어요.',
-        buttons: [{ label: '확인', cls: 'btn-soft', onClick: closeModal }]
-      });
+      if (!GPS.asked) { GPS.asked = true; openGpsHelp(); }
       return;
     }
     if (!S.haveFix) $('#statusText').textContent = '위치 잡는 중';
+  }
+
+  /* ── GPS 상태 표시 ─────────────────────────────────────── */
+  // 권한·에러·마지막 수신 시각을 한 줄로 보여 주고, 누르면 자세한 안내를 연다.
+  const GPS = { fixAt: 0, acc: null, err: 0, perm: 'unknown', asked: false };
+
+  function gpsState() {
+    if (GPS.err === 1 || GPS.perm === 'denied') return { k: 'deny', t: '위치 권한 필요' };
+    if (GPS.err === 2) return { k: 'warn', t: '위치 꺼짐 · 설정 확인' };
+    if (GPS.err === 3) return { k: 'warn', t: 'GPS 신호 약함' };
+    if (!GPS.fixAt) return { k: 'wait', t: '위치 확인 중' };
+    const since = Date.now() - GPS.fixAt;
+    if (since > 10000) return { k: 'warn', t: 'GPS 신호 찾는 중' };
+    if (GPS.acc != null && GPS.acc > 35) return { k: 'warn', t: `GPS 약함 ±${Math.round(GPS.acc)}m` };
+    return { k: 'ok', t: `GPS ±${Math.round(GPS.acc || 0)}m` };
+  }
+
+  function updateGpsChip() {
+    const el = $('#accChip');
+    if (!el) return;
+    const st = gpsState();
+    const show = S.status !== 'idle' || st.k === 'deny' || st.k === 'warn' || (st.k === 'wait' && GPS.perm !== 'unknown');
+    el.hidden = !show;
+    if (!show) return;
+    el.className = 'chip chip-acc chip-gps ' + st.k;
+    el.textContent = st.t;
+  }
+
+  function openGpsHelp() {
+    const st = gpsState();
+    const since = GPS.fixAt ? Math.round((Date.now() - GPS.fixAt) / 1000) : null;
+    let title = '위치 상태';
+    let body = '';
+    if (st.k === 'deny') {
+      title = '위치 권한이 꺼져 있어요';
+      body = '주소창 옆 자물쇠(또는 ⓘ) → 권한 → 위치 → 허용으로 바꿔 주세요.\n'
+        + '아이폰은 설정 > 개인정보 보호 및 보안 > 위치 서비스에서 크롬(또는 사파리)을 켜면 됩니다. 바꾼 뒤 앱을 다시 열어 주세요.';
+    } else if (st.k === 'warn' && GPS.err === 2) {
+      title = '기기 위치가 꺼져 있는 것 같아요';
+      body = '설정에서 위치 서비스를 켜고, 건물 밖이나 창가에서 다시 시작해 주세요. 가끔 GPS 칩이 꺼졌다 켜지면 다시 잡힙니다.';
+    } else if (st.k === 'warn') {
+      title = 'GPS 신호를 찾는 중이에요';
+      body = '실외나 건물 창가에서 잘 잡힙니다. 실내에서는 위치가 잘 오지 않고, 가만히 서 있으면 움직임이 없어 거리도 늘지 않아요. 움직이면 잡혀요.';
+    } else if (st.k === 'wait') {
+      title = '위치를 확인하는 중이에요';
+      body = '처음에는 몇 초 걸릴 수 있어요. 실외로 나가면 더 빨리 잡힙니다.';
+    } else {
+      title = '위치는 잘 잡히고 있어요';
+      body = `정확도 ±${Math.round(GPS.acc || 0)}m` + (since != null ? ` · ${since}초 전에 받았어요` : '') + '.';
+    }
+    showModal({ title, body, buttons: [{ label: '확인', cls: 'btn-soft', onClick: closeModal }] });
+  }
+
+  function watchPermission() {
+    if (!(navigator.permissions && navigator.permissions.query)) return;
+    navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+      GPS.perm = p.state;
+      updateGpsChip();
+      p.onchange = () => { GPS.perm = p.state; updateGpsChip(); };
+    }).catch(() => { });
   }
 
   /* ── 화면 꺼짐 ──────────────────────────────────────────── */
@@ -1610,6 +1671,7 @@
     $('#settingsBack').onclick = openLog;
     $('#openSettings').onclick = () => { renderSettings(); showView('settings'); };
     $('#rankReload').onclick = () => loadRank();
+    $('#accChip').onclick = openGpsHelp;
     $('#deleteBtn').onclick = askDelete;
     $('#detailCard').onclick = () => { if (detailRec) showResult(detailRec); };
     $('#detailCourse').onclick = () => { if (detailRec) askSaveCourse(detailRec); };
@@ -2190,7 +2252,7 @@
       if (!had) toast(`걸어서 ${fmtM(G.dist)} · 길안내를 그렸어요`);
     } catch (e) {
       G.failed = true;
-      if (!had) toast('길안내를 불러오지 못했어요 · 방향으로 알려 드려요');
+      if (!had) toast('길안내 실패 · ' + ((e && e.name) || '?') + ' ' + String((e && e.message) || '').slice(0, 40));
     }
     G.fetching = false;
   }
@@ -2684,6 +2746,8 @@
     $('#tgVoice').classList.toggle('on', S.setting.voice);
     $('#tgVib').classList.toggle('on', S.setting.vib);
     bind();
+    watchPermission();
+    setInterval(updateGpsChip, 1000);
     const rcfg = getRankCfg();
     RK.on = rcfg.on; RK.uid = rcfg.uid; RK.nick = getNick();
     if (RK.on && RK.nick) setTimeout(() => { rankSync(true).catch(() => { }); }, 1600);

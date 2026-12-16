@@ -49,6 +49,12 @@ input{ font-family:inherit; }
 .chip-status.pause .dot{ background:#f0b429; }
 @keyframes pulse{ 0%{ box-shadow:0 0 0 0 rgba(255,77,20,.5);} 70%{ box-shadow:0 0 0 7px rgba(255,77,20,0);} 100%{ box-shadow:0 0 0 0 rgba(255,77,20,0);} }
 .chip-acc{ color:#8a5a00; background:rgba(255,246,224,.97); }
+.chip-gps{ pointer-events:auto; cursor:pointer; }
+.chip-gps.wait{ color:var(--sub); }
+.chip-gps.warn{ color:#8a5a00; background:rgba(255,246,224,.97); }
+.chip-gps.deny{ color:#b42318; background:rgba(253,236,233,.98); }
+.chip-gps.ok{ color:#15803d; background:rgba(240,253,244,.96); }
+.chip-gps.ok::before{ content:''; width:6px; height:6px; border-radius:50%; background:#16a34a; flex:0 0 auto; }
 .mapchip-btn{
   width:36px; height:36px; border-radius:50%; background:rgba(255,255,255,.95); color:var(--ink);
   display:flex; align-items:center; justify-content:center; pointer-events:auto;
