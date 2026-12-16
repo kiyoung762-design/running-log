@@ -2737,6 +2737,8 @@
         const p = G.pts[i];
         onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 8 } });
       }, 2000);
+      // 권한 거부로 일시정지되면 다시 달리게 해 둔다(검증용)
+      setInterval(() => { if (S.status === 'paused') resumeRun(); }, 900);
     }, 2200);
   })();
 
