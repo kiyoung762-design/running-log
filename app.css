@@ -409,7 +409,7 @@ input{ font-family:inherit; }
 .rankrow.m1 .no{ color:#b7791f; }
 .rankrow.m2 .no{ color:#77828f; }
 .rankrow.m3 .no{ color:#a0622d; }
-.rankrow.me{ background:var(--accent-soft); box-shadow:0 0 0 1.5px rgba(255,77,20,.45); }
+.rankrow.self{ background:var(--accent-soft); box-shadow:0 0 0 1.5px rgba(255,77,20,.45); }
 .rankmore{ text-align:center; font-size:11.5px; color:var(--faint); font-weight:600; padding:10px 0 2px; }
 .rankempty{ text-align:center; padding:30px 20px 18px; }
 .rankempty .remoji{ color:var(--accent); background:var(--accent-soft); width:62px; height:62px; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 14px; }

@@ -2435,7 +2435,7 @@
     const myUid = RK.mine ? RK.mine.uid : null;
     box.innerHTML = `<div class="sect">참가자 ${RK.list.length}명</div>` + top.map((p, i) => {
       const n = i + 1;
-      const cls = 'rankrow' + (n <= 3 ? ' m' + n : '') + (myUid && p.uid === myUid ? ' me' : '');
+      const cls = 'rankrow' + (n <= 3 ? ' m' + n : '') + (myUid && p.uid === myUid ? ' self' : '');
       return `<div class="${cls}">
         <span class="no">${n}</span>
         <span class="nm">${rankEsc(p.nick)}${myUid && p.uid === myUid ? '<i class="mine">나</i>' : ''}</span>
