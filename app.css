@@ -434,6 +434,9 @@ input{ font-family:inherit; }
 #view-run.running .panel .controls{ margin-top:auto; }
 #view-run.running .hint{ display:none; }
 #view-run.running .panel .clock{ padding:10px 14px 11px; }
+/* 쉬는 화면에서는 아직 없는 페이스 줄을 접고, 설명은 설정의 안내로 옮겼다 */
+#view-run:not(.running) .prow{ display:none; }
+#view-run .hint{ display:none; }
 .panel.overlay .clock{
   padding:9px 14px 10px; border-radius:16px;
   box-shadow:0 10px 26px rgba(8,13,10,.32), inset 0 0 0 1px rgba(72,255,150,.18);
