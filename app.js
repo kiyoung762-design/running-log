@@ -624,7 +624,7 @@
       title: short ? '기록이 너무 짧아요' : (S.dest && S.arrived ? '도착! 끝낼까요?' : (goalOk ? '목표 달성! 끝낼까요?' : '달리기를 끝낼까요?')),
       body: short ? '50m가 안 돼 저장하지 않는 게 좋아요.'
         : (S.dest
-          ? (S.arrived ? `목적지 ${S.dest.name}에 도착했어요.` : `목적지 ${S.dest.name}까지 ${fmtM(remainM())} 남았어요.`)
+          ? (S.arrived ? `목적지 ${S.dest.name}에 도착했어요.` : `목적지 ${S.dest.name}까지 ${fmtM(G.remain != null ? G.remain : remainM())} 남았어요.`)
           : (S.goal > 0 ? `목표 ${kmText(S.goal)}km 중 ${fmtDist(dist)}km 달렸어요.` : '저장하면 기록 목록에 남습니다.')),
       grid: [
         { k: '거리', v: fmtDist(dist) + ' km' },
@@ -2256,7 +2256,7 @@
       if (!had) toast(`걸어서 ${fmtM(G.dist)} · 길안내를 그렸어요`);
     } catch (e) {
       G.failed = true;
-      if (!had) toast('길안내 실패 · ' + ((e && e.name) || '?') + ' ' + String((e && e.message) || '').slice(0, 40));
+      if (!had) toast('길안내를 불러오지 못했어요 · 방향으로 알려 드려요');
     }
     G.fetching = false;
   }
@@ -2726,26 +2726,6 @@
       }
     });
   }
-
-  /* TEMP-SIM (검증용, 배포 전 제거): ?sim=35.15,126.85 이면 그 자리에서 달리는 것으로 친다 */
-  (function tempSim() {
-    const m = /[?&]sim=([-\d.]+),([-\d.]+)/.exec(location.search);
-    if (!m) return;
-    const st = [+m[1], +m[2]];
-    setTimeout(() => {
-      onFix({ coords: { latitude: st[0], longitude: st[1], accuracy: 8 } });
-      setInterval(() => {
-        if (S.status !== 'running' || !G.pts || G.pts.length < 2) return;
-        let i = G.idx, acc = 0;
-        while (i < G.pts.length - 1 && acc < 10) { acc += haversine(G.pts[i], G.pts[i + 1]); i++; }
-        const p = G.pts[i];
-        onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 8 } });
-      }, 2000);
-      // 검증용: 실제 GPS 대신 시뮬 위치를 쓰므로 watch 를 끄고, 멈추면 이어서 달린다
-      startWatch = function () { };
-      setInterval(() => { if (S.status === 'paused') resumeRun(); }, 900);
-    }, 2200);
-  })();
 
   /* ── 시작 ───────────────────────────────────────────────── */
   function boot() {
