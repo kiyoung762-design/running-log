@@ -2640,12 +2640,12 @@
     RK.err = '';
     paintRankList();
     try {
-      const s = await withTimeout(fbEnsure(), 12000);
+      const s = await withTimeout(fbEnsure(), 20000);
       const wk = weekKeyOf(Date.now());
       const snap = await withTimeout(s.dbM.getDocs(s.dbM.query(
         s.dbM.collection(s.db, 'runlog_board'),
         s.dbM.where('week', '==', wk)
-      )), 12000);
+      )), 15000);
       const arr = [];
       snap.forEach((d) => {
         const v = d.data() || {};
