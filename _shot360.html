@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>360 확인</title>
+<style>
+  html,body{ margin:0; background:#dfe4ea; }
+  iframe{ display:block; width:360px; height:740px; border:0; background:#fff; margin:8px; }
+</style>
+<iframe id="f" src="./?v=360"></iframe>
+<script>
+  // 주소의 쿼리(sim 등)를 그대로 앱에 넘긴다
+  (function () {
+    var q = location.search.replace(/^\?/, '');
+    if (q) document.getElementById('f').src = './?' + q;
+  })();
+</script>
+</html>

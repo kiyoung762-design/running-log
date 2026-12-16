@@ -287,6 +287,8 @@
 
   /* ── 지도 ───────────────────────────────────────────────── */
   const M = { ok: false, loading: null, map: null, poly: null, casing: null, me: null };
+  // 목적지 길안내 상태 — 도로를 따라가는 보행 경로를 받아 두고, 지나온 구간은 지운다
+  const G = { pts: null, cum: null, dist: 0, idx: 0, remain: null, at: 0, tryAt: 0, fetching: false, fitAt: 0, failed: false };
 
   function ensureKakao() {
     if (window.kakao && window.kakao.maps) return Promise.resolve(true);
@@ -324,6 +326,8 @@
     M.shadow = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 15, strokeColor: '#111417', strokeOpacity: .16, strokeStyle: 'solid' });
     M.casing = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 12, strokeColor: '#ffffff', strokeOpacity: 1, strokeStyle: 'solid' });
     M.poly = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 7, strokeColor: '#ff4d14', strokeOpacity: 1, strokeStyle: 'round' });
+    M.gCase = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: .95, strokeStyle: 'solid', zIndex: 3 });
+    M.gLine = new kakao.maps.Polyline({ map: M.map, path: [], strokeWeight: 6, strokeColor: '#2f6fed', strokeOpacity: .95, strokeStyle: 'solid', zIndex: 4 });
     const el = document.createElement('div');
     el.className = 'me';
     el.innerHTML = '<div class="halo"></div><div class="core"></div><div class="needle"></div>';
@@ -335,6 +339,7 @@
     kakao.maps.event.addListener(M.map, 'dragstart', () => setFollow(false));
     kakao.maps.event.addListener(M.map, 'click', (e) => takePick(e.latLng));
     drawDest(); updateNeedle();
+    if (G.pts) updateGuide();
   }
 
   function setFollow(on) {
@@ -353,6 +358,14 @@
     M.poly.setPath(path);
     M.casing.setPath(path);
     if (M.shadow) M.shadow.setPath(path);
+  }
+  function fadeTrack(on) {
+    if (!M.ok || !M.poly) return;
+    try {
+      M.poly.setOptions({ strokeOpacity: on ? .38 : 1 });
+      M.casing.setOptions({ strokeOpacity: on ? .55 : 1 });
+      if (M.shadow) M.shadow.setOptions({ strokeOpacity: on ? .1 : .16 });
+    } catch (e) { }
   }
 
   /* ── 위치 추적 ──────────────────────────────────────────── */
@@ -406,6 +419,7 @@
     saveActive();
     maybeAnnounce();
     updateNeedle();
+    if (S.dest) { updateGuide(); if (!G.pts) ensureRoute(); }
     checkArrived();
   }
 
@@ -482,6 +496,8 @@
     S.dist = 0; S.pts = []; S.kmDone = 0; S.accuracy = null;
     S.elapsedFrozen = null; S.halfDone = false; S.goalDone = false;
     S.arrived = false; S.dest0 = 0;
+    clearGuide();
+    G.pts = null; G.cum = null; G.idx = 0; G.remain = null; G.dist = 0; G.failed = false; G.fitAt = 0;
     if (M.ok && M.poly) { M.poly.setPath([]); M.casing.setPath([]); if (M.shadow) M.shadow.setPath([]); }
     setFollow(true);
   }
@@ -496,8 +512,9 @@
     acquireWake();
     renderControls(); renderNumbers(); setStatusChip();
     if (S.dest) {
-      S.dest0 = remainM() || 0;
+      S.dest0 = (G.remain != null ? G.remain : remainM()) || 0;
       updateNeedle();
+      ensureRoute(true);
       speak(`목적지 ${S.dest.name}까지 ${fmtM(S.dest0)}, 기록을 시작합니다.`);
     }
     tickLoop(true);
@@ -627,7 +644,7 @@
     if (S.status === 'idle') { bar.hidden = true; row.hidden = false; syncGoalChips(); return; }
     row.hidden = true;
     if (S.dest) {
-      const r = remainM();
+      const r = (G.remain != null ? G.remain : remainM());
       const d0 = S.dest0 || r || 0;
       bar.hidden = false;
       bar.classList.toggle('done', S.arrived);
@@ -725,7 +742,6 @@
     const inRun = S.status !== 'idle';
     const wasRun = $('#view-run').classList.contains('running');
     $('#view-run').classList.toggle('running', inRun);
-    $('.panel').classList.toggle('overlay', inRun);
     if (wasRun !== inRun && M.ok && M.map) {
       // 지도 칸 크기가 바뀌었으니 다시 그린다
       setTimeout(() => { try { M.map.relayout(); } catch (e) { } }, 80);
@@ -2120,10 +2136,112 @@
     if (!S.dest || !h) return null;
     return haversine(h, [S.dest.lat, S.dest.lng]);
   }
+  /* ── 목적지 길안내 (OSM 보행 경로) ─────────────────────── */
+  // routing.openstreetmap.de 의 보행 라우터(OSRM)를 쓴다. 키가 필요 없고 CORS 가 열려 있다.
+  const FOOT_API = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/';
+
+  async function fetchFoot(from, to) {
+    const u = FOOT_API + `${from[1].toFixed(6)},${from[0].toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}`
+      + '?overview=full&geometries=geojson&alternatives=false&steps=false';
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 9000);
+    try {
+      const r = await fetch(u, { signal: ctl.signal });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const j = await r.json();
+      const rt = j && j.routes && j.routes[0];
+      const line = rt && rt.geometry && rt.geometry.coordinates;
+      if (!line || line.length < 2) throw new Error('no-route');
+      return { pts: line.map((c) => [c[1], c[0]]), dist: rt.distance || 0 };
+    } finally { clearTimeout(t); }
+  }
+
+  function takeRoute(r) {
+    G.pts = r.pts;
+    G.cum = new Array(r.pts.length);
+    let sum = 0;
+    G.cum[r.pts.length - 1] = 0;
+    for (let i = r.pts.length - 2; i >= 0; i--) { sum += haversine(r.pts[i], r.pts[i + 1]); G.cum[i] = sum; }
+    G.dist = sum;
+    G.idx = 0; G.remain = sum; G.failed = false; G.at = Date.now(); G.fitAt = 0;
+    const h = here();
+    if (h) {
+      let bi = 0, bd = Infinity;
+      for (let i = 0; i < r.pts.length; i++) { const d = haversine(h, r.pts[i]); if (d < bd) { bd = d; bi = i; } }
+      G.idx = bi;
+    }
+    updateGuide(true);
+    fitGuide(true);
+  }
+
+  async function ensureRoute(force) {
+    if (!S.dest) return;
+    const h = here();
+    if (!h) return;
+    const now = Date.now();
+    if (G.fetching) return;
+    if (!force && G.pts && now - G.at < 120000) return;
+    if (!force && !G.pts && now - G.tryAt < 15000) return;
+    G.tryAt = now; G.fetching = true;
+    const had = !!G.pts;
+    try {
+      const r = await fetchFoot(h, S.dest);
+      takeRoute(r);
+      if (!had) toast(`걸어서 ${fmtM(G.dist)} · 길안내를 그렸어요`);
+    } catch (e) {
+      G.failed = true;
+      if (!had) toast('길안내를 불러오지 못했어요 · 방향으로 알려 드려요');
+    }
+    G.fetching = false;
+  }
+
+  // 내 위치에서 가장 가까운 경로 지점을 기준으로 이미 지나온 구간을 잘라 낸다.
+  function updateGuide() {
+    if (!M.ok || !M.gLine) return;
+    const h = here();
+    if (!S.dest || !G.pts || G.pts.length < 2 || !h) { clearGuide(); return; }
+    let bi = G.idx, bd = Infinity;
+    const from = Math.max(0, G.idx - 30), to = Math.min(G.pts.length, G.idx + 800);
+    for (let i = from; i < to; i++) {
+      const d = haversine(h, G.pts[i]);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    G.idx = bi;
+    G.remain = (G.cum[bi] || 0) + bd;
+    const rem = G.pts.slice(bi).map((p) => new kakao.maps.LatLng(p[0], p[1]));
+    if (bd < 45) rem.unshift(new kakao.maps.LatLng(h[0], h[1]));
+    M.gCase.setPath(rem);
+    M.gLine.setPath(rem);
+    fadeTrack(true);
+    fitGuide();
+    renderGoal();
+  }
+
+  function clearGuide() {
+    try { if (M.gCase) M.gCase.setPath([]); if (M.gLine) M.gLine.setPath([]); } catch (e) { }
+    fadeTrack(false);
+  }
+
+  // 남은 안내선과 내 위치가 한눈에 들어오게 지도 줌을 맞춘다(사용자가 지도를 끌었으면 그대로 둠).
+  function fitGuide(force) {
+    if (!M.ok || !M.map || !S.follow || !G.pts || !G.pts.length || !S.dest) return;
+    const now = Date.now();
+    if (!force && now - (G.fitAt || 0) < 4500) return;
+    G.fitAt = now;
+    const b = new kakao.maps.LatLngBounds();
+    const h = here();
+    if (h) b.extend(new kakao.maps.LatLng(h[0], h[1]));
+    const step = Math.max(1, Math.floor((G.pts.length - G.idx) / 40));
+    for (let i = G.idx; i < G.pts.length; i += step) b.extend(new kakao.maps.LatLng(G.pts[i][0], G.pts[i][1]));
+    const e = G.pts[G.pts.length - 1];
+    b.extend(new kakao.maps.LatLng(e[0], e[1]));
+    try { M.map.setBounds(b, 34, 34, 34, 34); } catch (err) { }
+  }
+
   function updateNeedle() {
     if (!M.needle) return;
     const h = here();
-    if (!S.dest || !h || S.arrived) { M.needle.style.display = 'none'; return; }
+    if (!S.dest || !h || S.arrived || (G.pts && G.pts.length > 1)) { M.needle.style.display = 'none'; return; }
     const b = bearingDeg(h, [S.dest.lat, S.dest.lng]);
     M.needle.style.display = 'block';
     M.needle.style.transform = `translate(-50%,-50%) rotate(${b}deg)`;
@@ -2143,6 +2261,8 @@
   function setDest(d) {
     S.dest = { lat: d.lat, lng: d.lng, name: d.name || '목적지' };
     S.arrived = false; S.dest0 = 0;
+    G.pts = null; G.cum = null; G.idx = 0; G.remain = null; G.dist = 0; G.failed = false; G.fitAt = 0;
+    clearGuide();
     if (S.goal) { S.goal = 0; S.setting.goal = 0; saveSetting(); }
     drawDest(); syncGoalChips(); renderGoal(); setStatusChip(); updateNeedle();
     if (M.map && S.status === 'idle') {
@@ -2150,9 +2270,12 @@
       M.map.setLevel(4);
     }
     toast('목적지 · ' + S.dest.name);
+    ensureRoute(true);
   }
   function clearDest() {
     S.dest = null; S.arrived = false; S.dest0 = 0;
+    G.pts = null; G.cum = null; G.idx = 0; G.remain = null; G.dist = 0; G.failed = false;
+    clearGuide();
     if (M.destOv) { M.destOv.setMap(null); M.destOv = null; }
     updateNeedle(); syncGoalChips(); renderGoal();
   }
@@ -2537,6 +2660,23 @@
       }
     });
   }
+
+  /* TEMP-SIM (검증용, 배포 전 제거): ?sim=35.15,126.85 이면 그 자리에서 달리는 것으로 친다 */
+  (function tempSim() {
+    const m = /[?&]sim=([-\d.]+),([-\d.]+)/.exec(location.search);
+    if (!m) return;
+    const st = [+m[1], +m[2]];
+    setTimeout(() => {
+      onFix({ coords: { latitude: st[0], longitude: st[1], accuracy: 8 } });
+      setInterval(() => {
+        if (S.status !== 'running' || !G.pts || G.pts.length < 2) return;
+        let i = G.idx, acc = 0;
+        while (i < G.pts.length - 1 && acc < 10) { acc += haversine(G.pts[i], G.pts[i + 1]); i++; }
+        const p = G.pts[i];
+        onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 8 } });
+      }, 2000);
+    }, 2200);
+  })();
 
   /* ── 시작 ───────────────────────────────────────────────── */
   function boot() {
