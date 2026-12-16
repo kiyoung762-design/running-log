@@ -505,7 +505,11 @@
     navigator.permissions.query({ name: 'geolocation' }).then((p) => {
       GPS.perm = p.state;
       updateGpsChip();
-      p.onchange = () => { GPS.perm = p.state; updateGpsChip(); };
+      p.onchange = () => {
+        GPS.perm = p.state;
+        if (p.state === 'granted') { GPS.err = 0; GPS.asked = false; }
+        updateGpsChip();
+      };
     }).catch(() => { });
   }
 
@@ -818,7 +822,7 @@
       c.innerHTML = left + `<button class="btn btn-dark" id="btnStop">${SVG.stop}종료</button>`;
       $('#tabbar').hidden = true;
       if (S.status === 'running') $('#btnPause').onclick = () => pauseRun(false);
-      else $('#btnResume').onclick = resumeRun;
+      else $('#btnResume').onclick = () => { if (gpsState().k === 'deny') { openGpsHelp(); return; } resumeRun(); };
       $('#btnStop').onclick = askFinish;
     }
   }
@@ -2737,7 +2741,8 @@
         const p = G.pts[i];
         onFix({ coords: { latitude: p[0], longitude: p[1], accuracy: 8 } });
       }, 2000);
-      // 권한 거부로 일시정지되면 다시 달리게 해 둔다(검증용)
+      // 검증용: 실제 GPS 대신 시뮬 위치를 쓰므로 watch 를 끄고, 멈추면 이어서 달린다
+      startWatch = function () { };
       setInterval(() => { if (S.status === 'paused') resumeRun(); }, 900);
     }, 2200);
   })();
