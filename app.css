@@ -63,6 +63,7 @@ input{ font-family:inherit; }
 /* 음성 코칭 빠른 토글 — 아이콘 + 이름 (달리는 중에도 한 번에 켜고 끔) */
 .mapchip-btn.voice{ width:auto; padding:0 11px 0 9px; gap:6px; border-radius:999px; }
 .mapchip-btn.voice .lbl{ font-size:11.5px; font-weight:700; letter-spacing:-.01em; }
+.mapchips.below{ top:calc(46px + var(--safe-t)); }
 .chip-sim{ color:#1d4ed8; background:rgba(239,246,255,.97); }
 .chip-sim[hidden]{ display:none; }
 @media (max-width:380px){
@@ -377,7 +378,7 @@ input{ font-family:inherit; }
 .volrow input[type=range]{ flex:1; accent-color:var(--accent); height:24px; }
 /* 위에서 내려오는 알림 — 지도 칩과 머리글 아래에 뜬다 */
 .toast{
-  position:fixed; left:50%; top:calc(66px + var(--safe-t)); transform:translateX(-50%);
+  position:fixed; left:50%; top:calc(84px + var(--safe-t)); transform:translateX(-50%);
   display:flex; align-items:center; gap:8px;
   background:rgba(17,20,23,.95); color:#fff;
   font-size:13px; font-weight:600; line-height:1.45; letter-spacing:-.01em;
