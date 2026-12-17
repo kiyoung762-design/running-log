@@ -12,9 +12,31 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css?v=52">
+<link rel="stylesheet" href="./app.css?v=53">
 </head>
 <body>
+
+<!-- ── 표지 ──────────────────────────────────────────────── -->
+<section class="cover" id="cover" hidden aria-label="오늘도 심장 ON">
+  <img class="cv-bg" src="./cover-runner.webp" alt="새벽 강변을 달리는 러너" decoding="async" fetchpriority="high">
+  <div class="cv-veil"></div>
+  <div class="cv-top">
+    <div class="cv-brand">
+      <img class="cv-mark" src="./logo-mark.png" alt="">
+      <span class="cv-brandtxt">달리기 기록</span>
+    </div>
+    <h1 class="cv-title"><span class="l1">오늘도</span><span class="l2">심장 <em>ON</em></span></h1>
+    <p class="cv-sub">달리는 동안 지도에 경로가 그려지고,<br>1km마다 음성으로 알려 드려요.</p>
+  </div>
+  <div class="cv-foot">
+    <button class="cv-start" id="coverStart" type="button">
+      시작하기
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12.5 5.5 19 12l-6.5 6.5"/></svg>
+    </button>
+    <p class="cv-note">기록은 이 기기에만 저장돼요</p>
+  </div>
+</section>
+
 <div id="app">
 
   <!-- ── 달리기 ─────────────────────────────────────────────── -->
@@ -277,6 +299,6 @@
   </div>
 </div>
 
-<script src="./app.js?v=52"></script>
+<script src="./app.js?v=53"></script>
 </body>
 </html>

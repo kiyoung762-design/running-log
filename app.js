@@ -205,7 +205,7 @@
   }
 
   /* ── 음성 안내 (+ 음악 볼륨 낮추기) ─────────────────────── */
-  const TTS = { list: [], voice: null };
+  const TTS = { list: [], voice: null, primed: false, queue: null, watchdog: null, utter: null };
 
   const ttsOk = () => typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
   const vName = (v) => `${(v && v.name) || ''} ${(v && v.voiceURI) || ''}`.trim().toLowerCase();
@@ -256,9 +256,27 @@
     } catch (e) { }
   }
 
-  function speak(text) {
+  // 안드로이드 크롬은 '사용자 탭' 안에서 한 번 발화해야 음성 엔진 잠금이 풀린다.
+  // START·계속 달리기·음성 켜기 같은 탭 핸들러에서 곧바로 불러 둔다.
+  function primeTTS() {
+    if (!ttsOk()) return;
+    const ss = window.speechSynthesis;
+    try { ss.resume(); } catch (e) { }
+    try {
+      const u = new SpeechSynthesisUtterance(' ');   // 무음 한 마디
+      u.volume = 0;
+      u.rate = 1;
+      u.lang = (TTS.voice && TTS.voice.lang) || 'ko-KR';
+      if (TTS.voice) u.voice = TTS.voice;
+      TTS.utter = u;
+      ss.speak(u);
+      TTS.primed = true;
+    } catch (e) { }
+  }
+
+  function utter(text, isRetry) {
     if (!S.setting.voice || !ttsOk() || !text) return;
-    try { window.speechSynthesis.cancel(); } catch (e) { }
+    const ss = window.speechSynthesis;
     if (!TTS.voice) refreshVoices();
     const v = TTS.voice;
     const u = new SpeechSynthesisUtterance(text);
@@ -267,11 +285,33 @@
     u.rate = /google/.test(vName(v)) ? 0.94 : 0.92;   // 차분하게
     u.pitch = 1;
     u.volume = 1;
-    u.onstart = () => duck(true);
-    u.onend = () => duck(false);
-    u.onerror = () => duck(false);
+    let started = false;
+    u.onstart = () => { started = true; TTS.primed = true; duck(true); };
+    u.onend = () => { duck(false); };
+    u.onerror = () => { duck(false); };
+    TTS.utter = u;                                      // 발화가 중간에 수거되지 않게 붙잡아 둔다
+    try { ss.resume(); } catch (e) { }                  // 크롬이 paused로 남아 있으면 풀어 준다
     duck(true);
-    try { window.speechSynthesis.speak(u); } catch (e) { duck(false); }
+    try { ss.speak(u); } catch (e) { duck(false); return; }
+    clearTimeout(TTS.watchdog);
+    // 0.7초가 지나도 시작하지 않으면(안드로이드에서 발화가 삼켜진 경우) 한 번만 다시 시도한다.
+    TTS.watchdog = setTimeout(() => {
+      if (started || !S.setting.voice) { duck(false); return; }
+      duck(false);
+      if (isRetry) { try { window.speechSynthesis.cancel(); } catch (e) { } return; }
+      try { if (!TTS.primed) primeTTS(); ss.cancel(); ss.resume(); } catch (e) { }
+      utter(text, true);
+    }, 700);
+  }
+
+  function speak(text) {
+    if (!S.setting.voice || !ttsOk() || !text) return;
+    const ss = window.speechSynthesis;
+    clearTimeout(TTS.queue);
+    clearTimeout(TTS.watchdog);
+    try { ss.cancel(); } catch (e) { }
+    // cancel 직후 같은 틱에 speak하면 안드로이드 크롬이 발화를 삼키는 경우가 있어 한 박자 뒤에 건다.
+    TTS.queue = setTimeout(() => utter(text, false), 80);
   }
 
   function vibrate(p) {
@@ -711,6 +751,7 @@
 
   function startRun() {
     if (S.status !== 'idle' || CD.busy) return;
+    primeTTS();          // 5초 카운트다운 뒤에 말하므로, 지금 탭에서 음성 엔진을 미리 풀어 둔다
     CD.busy = true;
     CD.n = 5;
     $('#countdown').hidden = false;
@@ -719,6 +760,7 @@
     beep(660);
     clearInterval(CD.timer);
     CD.timer = setInterval(() => {
+      try { window.speechSynthesis.resume(); } catch (e) { }   // 카운트다운 중에도 엔진을 깨워 둔다
       CD.n -= 1;
       if (CD.n >= 1) {
         paintCountdown(CD.n);
@@ -745,6 +787,7 @@
   }
 
   function startRunNow() {
+    try { if (window.speechSynthesis) window.speechSynthesis.resume(); } catch (e) { }
     resetRun();
     S.status = 'running';
     S.start = Date.now();
@@ -781,6 +824,7 @@
 
   function resumeRun() {
     if (S.status !== 'paused') return;
+    primeTTS();          // 계속 달리기도 탭에서 바로 시작하므로 같은 탭에서 잠금을 푼다
     S.status = 'running';
     S.resumeAt = Date.now();
     S.elapsedFrozen = null;
@@ -2148,6 +2192,40 @@
     });
   }
 
+  /* ── 표지 ───────────────────────────────────────────────── */
+  // 한 세션에 한 번만 뜬다. 달리던 기록이 있으면 표지 대신 바로 이어 달린다.
+  const SS_COVER = 'runlog.cover';
+  let coverOpen = false;
+
+  function maybeCover() {
+    const el = $('#cover');
+    if (!el) return false;
+    let seen = false;
+    try { seen = sessionStorage.getItem(SS_COVER) === '1'; } catch (e) { }
+    if (seen) return false;
+    if (loadActive()) return false;
+    coverOpen = true;
+    el.hidden = false;
+    requestAnimationFrame(() => el.classList.add('show'));
+    $('#coverStart').onclick = dismissCover;
+    return true;
+  }
+
+  function dismissCover() {
+    try { sessionStorage.setItem(SS_COVER, '1'); } catch (e) { }
+    primeTTS();                 // 첫 탭에서 음성 엔진 잠금을 미리 풀어 둔다
+    const el = $('#cover');
+    const done = () => {
+      if (el) el.hidden = true;
+      coverOpen = false;
+      resizeMap(160);
+      maybeOnboard();
+    };
+    if (!el || el.hidden) { done(); return; }
+    el.classList.add('gone');
+    setTimeout(done, 460);
+  }
+
   /* ── 처음 설정 ─────────────────────────────────────────── */
   function maybeOnboard() {
     const p = getProfile();
@@ -2215,6 +2293,7 @@
       $('#tgVoice').classList.toggle('on', S.setting.voice);
       saveSetting();
       if (S.setting.voice) {
+        primeTTS();
         toast('음성 코칭을 켰어요', '🔊');
         speak('음성 안내를 켰어요. 1킬로미터마다 알려 드릴게요.');
       } else {
@@ -2260,6 +2339,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        try { window.speechSynthesis.resume(); } catch (e) { }
         resizeMap(140);
         if (S.status === 'running') {
           if (!S.wake) acquireWake();
@@ -3304,7 +3384,7 @@
     renderLog();
     loadWeather(false);
     setTimeout(maybeWeeklyReport, 1500);
-    maybeOnboard();
+    if (!maybeCover()) maybeOnboard();   // 표지를 보는 중이면 처음 설정은 표지를 닫은 뒤에
 
     if (navigator.permissions && navigator.permissions.query) {
       navigator.permissions.query({ name: 'geolocation' }).then((p) => {
@@ -3318,7 +3398,7 @@
     }
 
     const a = loadActive();
-    if (a) setTimeout(() => offerResume(a), 600);
+    if (a && !coverOpen) setTimeout(() => offerResume(a), 600);
   }
 
   document.addEventListener('DOMContentLoaded', boot);
