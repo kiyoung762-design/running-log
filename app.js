@@ -2755,6 +2755,7 @@
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}`
       + '&current=temperature_2m,apparent_temperature,weather_code&hourly=precipitation_probability&forecast_days=1&timezone=auto';
     const r = await fetch(u, { cache: 'no-store' });
+    if (!r.ok) throw new Error('weather ' + r.status);
     const j = await r.json();
     const cur = j.current || {};
     let rain = null;
@@ -2772,6 +2773,7 @@
     const c = wxPlace();
     const u = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${c.lat.toFixed(4)}&longitude=${c.lng.toFixed(4)}&current=pm10,pm2_5&timezone=auto`;
     const r = await fetch(u, { cache: 'no-store' });
+    if (!r.ok) throw new Error('air ' + r.status);
     const j = await r.json();
     const cur = j.current || {};
     return { pm10: cur.pm10, pm25: cur.pm2_5 };
@@ -2781,7 +2783,7 @@
     if (!box) return;
     const st = streakInfo();
     const bits = [];
-    if (wx) {
+    if (wx && isFinite(wx.temp)) {
       const [sky, advice] = WX_TEXT(wx.code);
       bits.push(`<span class="t"><b>${Math.round(wx.temp)}°</b> ${sky}</span>`);
       bits.push(`<span class="a">${advice}</span>`);
