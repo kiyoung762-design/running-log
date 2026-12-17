@@ -151,41 +151,48 @@ input{ font-family:inherit; }
 .pin.s{ background:#16a34a; } .pin.e{ background:#111417; }
 
 /* ── 음악 패널 (유튜브 IFrame 은 언제나 200×200px 이상) ──
-   유튜브 정책상 플레이어를 숨기거나 200px 아래로 줄일 수 없어서,
-   목록을 접으면 지도 위에 16:9 카드로 그대로 남긴다. */
-.mpl{ position:fixed; inset:0; z-index:42; pointer-events:none; }
+   유튜브 정책상 플레이어를 숨기거나 200px 아래로 줄일 수 없다.
+   · 접힌(dock) 상태 — 달리기 화면 맨 위 ①번 칸으로 흐름 안에 놓여 지도를 덮지 않는다.
+   · 목록을 열면(open) — 아래에서 올라오는 시트가 된다. */
+.mpl{ position:relative; flex:0 0 auto; pointer-events:none; }
 .mpl[hidden]{ display:none; }
-.mpl-scrim{ position:absolute; inset:0; background:rgba(17,20,23,.36); opacity:0; transition:opacity .18s ease; pointer-events:none; }
-.mpl.open .mpl-scrim{ opacity:1; pointer-events:auto; }
+.mpl-scrim{ display:none; }
+.mpl.open{ position:fixed; inset:0; z-index:42; }
+.mpl.open .mpl-scrim{
+  display:block; position:absolute; inset:0; background:rgba(17,20,23,.36);
+  opacity:1; pointer-events:auto; transition:opacity .18s ease;
+}
 .mpl-card{
-  position:absolute; left:12px; bottom:120px; width:min(356px, calc(100% - 24px));
+  position:relative; width:calc(100% - 20px); max-width:520px; margin:8px auto 6px;
   display:flex; flex-direction:column; pointer-events:auto;
-  background:#fff; border-radius:16px; overflow:hidden;
-  box-shadow:0 14px 38px rgba(16,24,40,.30), 0 0 0 1px rgba(16,24,40,.05);
+  background:#fff; border-radius:15px; overflow:hidden;
+  box-shadow:0 4px 16px rgba(16,24,40,.10), 0 0 0 1px rgba(16,24,40,.06);
 }
 .mpl.open .mpl-card{
-  position:fixed; left:0; right:0; width:auto; max-width:520px; margin:0 auto; bottom:0; top:auto;
+  position:absolute; left:0; right:0; top:auto; bottom:0; width:auto; margin:0 auto;
   border-radius:22px 22px 0 0; max-height:92dvh; animation:up .22s ease-out;
   padding-bottom:var(--safe-b);
+  box-shadow:0 14px 38px rgba(16,24,40,.30), 0 0 0 1px rgba(16,24,40,.05);
 }
 .mpl-video{
-  position:relative; width:100%; aspect-ratio:16 / 9; min-height:200px;
+  position:relative; width:100%; height:200px; min-height:200px;
   background:#0b0d10; flex:0 0 auto;
 }
+.mpl.open .mpl-video{ height:auto; aspect-ratio:16 / 9; }
 .mpl-video > div, .mpl-video iframe{ position:absolute; inset:0; width:100% !important; height:100% !important; border:0; display:block; }
 .mpl-video.has-player .mpl-ph{ display:none; }
 .mpl-ph{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:rgba(255,255,255,.62); text-align:center; }
 .mpl-ph span{ font-size:26px; }
 .mpl-ph b{ font-size:12.5px; font-weight:700; line-height:1.5; letter-spacing:-.01em; }
-.mpl-bar{ display:flex; align-items:center; gap:8px; padding:8px 10px 9px; background:#fff; border-bottom:1px solid var(--line); }
-.mpl-now{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.mpl-bar{ display:flex; align-items:center; gap:7px; padding:7px 8px 8px; background:#fff; }
+.mpl.open .mpl-bar{ border-bottom:1px solid var(--line); }
+.mpl-now{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; padding-left:3px; }
 .mpl-now b{ font-size:12.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mpl-now span{ font-size:10.5px; font-weight:600; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mpl-tools{ flex:0 0 auto; display:flex; align-items:center; gap:4px; }
-.mpl-ic{ width:32px; height:32px; border-radius:9px; background:var(--soft); color:var(--ink); display:flex; align-items:center; justify-content:center; }
+.mpl-ic{ width:31px; height:31px; border-radius:9px; background:var(--soft); color:var(--ink); display:flex; align-items:center; justify-content:center; }
 .mpl-ic.wide{ width:auto; padding:0 10px; font-size:11.5px; font-weight:800; letter-spacing:-.01em; }
 .mpl-ic:active{ background:#e8ecf0; }
-.mpl.dock .mpl-bar{ border-bottom:0; }
 .mpl-body{ display:none; }
 .mpl.open .mpl-body{ display:block; padding:14px 16px 16px; overflow-y:auto; max-height:calc(92dvh - 214px); -webkit-overflow-scrolling:touch; }
 .mpl-h{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:0 0 8px; font-size:12.5px; font-weight:800; letter-spacing:-.01em; }
@@ -370,6 +377,9 @@ body.locked .lockrow{ opacity:0; }   /* 잠금 중에는 잠금 버튼 자리도
 
 .controls{ display:flex; flex-direction:column; }
 .controls .ctrlbtns{ display:flex; gap:10px; }
+/* .btn 은 flex:1 이라 세로 배치(.controls)에서 높이가 눌린다 — 시작·계속 버튼은 높이를 고정 */
+.controls > .btn{ flex:0 0 auto; height:56px; }
+@media (max-height:720px){ .controls > .btn{ height:50px; } }
 .btn{
   flex:1; height:56px; border-radius:16px; display:flex; align-items:center; justify-content:center;
   gap:8px; font-size:16.5px; font-weight:700; letter-spacing:-.01em; transition:transform .08s;
@@ -614,6 +624,32 @@ body.locked .lockrow{ opacity:0; }   /* 잠금 중에는 잠금 버튼 자리도
 #view-run.running .panel .controls{ margin-top:auto; }
 #view-run.running .hint{ display:none; }
 #view-run.running .panel .clock{ padding:10px 14px 11px; }
+
+/* ── 3단 배치: ① 유튜브(맨 위) → ② 지도(flex:1) → ③ 스탑워치(맨 아래) ──
+   음악을 켜면 유튜브 카드가 흐름 맨 위 칸을 차지하고, 지도는 그 아래 남는 자리를 채운다.
+   서로 덮지 않는다. 음악을 끄면 이 클래스가 빠지면서 지도가 다시 넓어진다. */
+#view-run.has-music .panel{ flex:0 0 auto; padding:10px 14px calc(8px + var(--safe-b)); }
+#view-run.has-music .panel .clock{ padding:9px 14px 10px; border-radius:16px; }
+#view-run.has-music .dist b{ font-size:clamp(38px,11.2vw,46px); }
+#view-run.has-music .tmr{ font-size:clamp(24px,7.4vw,30px); }
+#view-run.has-music .prow{ margin-top:7px; padding-top:7px; }
+#view-run.has-music .prow b{ font-size:clamp(17px,5.2vw,20px); }
+#view-run.has-music .homestrip{ margin-bottom:7px; }
+#view-run.has-music .goalrow{ margin-bottom:10px; }
+#view-run.has-music .lockrow{ margin-bottom:7px; }
+#view-run.running.has-music .mapwrap{ flex:1 1 auto; min-height:112px; }
+#view-run.running.has-music .panel{ flex:0 0 auto; }
+#view-run.has-music .mpl{ padding-top:var(--safe-t); }
+/* 낮은 화면(≤700px)에서는 3단이 한 화면에 들어가도록 더 좀 죤다 */
+@media (max-height:700px){
+  #view-run.has-music .mpl-bar{ padding:5px 6px 6px; }
+  #view-run.has-music .mpl-ic{ width:28px; height:28px; }
+  #view-run.has-music .homestrip{ display:none; }
+  #view-run.has-music .goalrow{ margin-bottom:6px; }
+  #view-run.has-music .panel{ padding:8px 12px calc(6px + var(--safe-b)); }
+  #view-run.has-music .mapwrap{ min-height:72px; }
+  #view-run.running.has-music .mapwrap{ min-height:64px; }
+}
 /* 쉬는 화면에서는 아직 없는 페이스 줄을 접고, 설명은 설정의 안내로 옮겼다 */
 #view-run:not(.running) .prow{ display:none; }
 #view-run .hint{ display:none; }

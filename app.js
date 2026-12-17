@@ -1208,20 +1208,14 @@
     return null;
   }
 
-  /* 패널 — 접었을 때(dock)는 달리기 패널 바로 위에 뜬다 */
+  /* 패널 — 접힌(dock) 상태는 달리기 화면 맨 위 칸에 흐름으로 놓인다(지도를 덮지 않는다).
+     목록을 열면(open) 화면 아래에서 올라오는 시트가 된다. */
   function placeMusicPanel() {
     const p = $('#musicPanel');
-    if (!p || p.hidden || MP.open) return;
+    const run = $('#view-run');
+    if (run) run.classList.toggle('has-music', !!p && !p.hidden);
     const card = $('#mplCard');
-    if (!card) return;
-    const onRun = $('#view-run').classList.contains('on');
-    const panel = onRun ? document.querySelector('#view-run .panel') : null;
-    const tab = $('#tabbar');
-    let h = 0;
-    if (panel && panel.offsetHeight) h = panel.offsetHeight;
-    else if (tab && !tab.hidden) h = tab.offsetHeight;
-    card.style.bottom = Math.round(h + 12) + 'px';
-    card.style.top = 'auto';
+    if (card) { card.style.bottom = ''; card.style.top = ''; }
   }
 
   function showMusicPanel(mode) {
@@ -1233,18 +1227,18 @@
     p.classList.toggle('dock', !MP.open);
     const lb = $('#mplList');
     if (lb) lb.textContent = MP.open ? '접기' : '목록';
-    if (MP.open) { const cd = $('#mplCard'); if (cd) cd.style.bottom = ''; }
     if (MP.open) renderMusicBody();
     placeMusicPanel();
-    clearInterval(MP.timer);
-    MP.timer = setInterval(placeMusicPanel, 800);   // 화면 회전·패널 높이 변화에 맞춘다
+    resizeMap(80);          // 유튜브 칸이 생기거나 사라지면 지도 크기도 다시 잡는다
   }
 
   function hideMusicPanel() {
     const p = $('#musicPanel');
     MP.open = false;
     clearInterval(MP.timer); MP.timer = null;
-    if (p) { p.hidden = true; p.classList.remove('open', 'dock'); p.querySelector('.mpl-card').style.bottom = ''; }
+    if (p) { p.hidden = true; p.classList.remove('open', 'dock'); }
+    placeMusicPanel();
+    resizeMap(80);
   }
 
   function updateMusicBar() {
