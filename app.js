@@ -1893,7 +1893,7 @@
       const canShare = navigator.canShare && navigator.canShare({ files: [file] });
       const sp = splitsOf(rec);
       let body = '결과지를 이미지로 남겨 보세요.';
-      if (rec.newBadges && rec.newBadges.length) body += ` 새 배지: ${rec.newBadges.join(' · ')}`;
+      if (rec.newBadges && rec.newBadges.length) body += ` 새 배지: ${rec.newBadges.join(' · ')}.`;
       if (rec.pr && rec.pr.length) body += ` 🏅 ${rec.pr.join(' · ')} 개인 최고!`;
       if (rec.sim) body += ' 실내 시뮬레이션 기록이라 전국 랭킹에는 올라가지 않아요.';
       if (rec.shoeNote) body += ' ' + rec.shoeNote;
