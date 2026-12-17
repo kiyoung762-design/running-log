@@ -562,7 +562,7 @@ input{ font-family:inherit; }
 }
 
 /* ── 종료: 길게 누르기 ─────────────────────────────────── */
-.btn.hold{ position:relative; overflow:hidden; touch-action:manipulation; }
+.btn.hold{ position:relative; overflow:hidden; touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
 .btn.hold .hfill{
   position:absolute; left:0; top:0; bottom:0; width:0;
   background:rgba(255,255,255,.22); pointer-events:none; transition:width .06s linear;
