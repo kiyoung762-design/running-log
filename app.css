@@ -36,6 +36,7 @@ input{ font-family:inherit; }
 }
 .map-fallback[hidden]{ display:none; }
 .mapchips{ position:absolute; left:12px; top:calc(10px + var(--safe-t)); display:flex; gap:6px; z-index:4; pointer-events:none; }
+.mapchips[hidden]{ display:none; }
 .mapchips.right{ left:auto; right:12px; }
 .chip{
   display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 11px;
