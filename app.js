@@ -756,14 +756,15 @@
     if (S.sim) { SIM.pos = null; startSim(); } else startWatch();
     acquireWake();
     renderControls(); renderNumbers(); setStatusChip();
+    const cheer = '러닝을 시작합니다. 오늘도 심장 온!';
     if (S.dest) {
       S.dest0 = (G.remain != null ? G.remain : remainM()) || 0;
       updateNeedle();
       ensureRoute(true);
-      speak(`목적지 ${S.dest.name}까지 ${fmtM(S.dest0)}, 기록을 시작합니다.`);
+      speak(`${cheer} 목적지 ${S.dest.name}까지 ${fmtM(S.dest0)}, 기록을 시작합니다.`);
     }
     tickLoop(true);
-    if (!S.dest) speak(S.goal > 0 ? `목표 ${kmText(S.goal)}킬로미터, 기록을 시작합니다.` : '기록을 시작합니다.');
+    if (!S.dest) speak(S.goal > 0 ? `${cheer} 목표 ${kmText(S.goal)}킬로미터, 기록을 시작합니다.` : cheer);
   }
 
   function pauseRun(silent) {
