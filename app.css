@@ -213,7 +213,7 @@ input{ font-family:inherit; }
 /* ── 화면 잠금 ─────────────────────────────────────────── */
 .lockscreen{
   position:fixed; inset:0; z-index:44;
-  background:rgba(13,17,21,.18);
+  background:rgba(13,17,21,.2);
   display:flex; flex-direction:column; align-items:center; justify-content:space-between;
   padding:calc(20px + var(--safe-t)) 18px calc(24px + var(--safe-b));
   touch-action:none; overscroll-behavior:contain;

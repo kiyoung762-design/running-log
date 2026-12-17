@@ -1395,6 +1395,7 @@
         <input id="myUrl" type="text" placeholder="유튜브 링크 또는 영상 ID" autocomplete="off" inputmode="url">
         <button id="myAdd">플레이리스트에 추가</button>
       </div>
+      <p class="mpl-tip">💡 화면을 끄고 달릴 땐 폰 음악 앱(유튜브뮤직·멜론·스포티파이)을 먼저 틀어 두시면 끊기지 않고 심장ON 음성 안내만 얹혀 나와요</p>
       <div class="mpl-h"><span>추천 플레이리스트</span><em>바로 재생</em></div>
       <div class="pllist">
         ${PLAYLISTS.map((p) => `
@@ -1407,7 +1408,6 @@
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
         <input id="ytVol" type="range" min="0" max="100" value="${YT.vol}">
       </div>
-      <p class="mpl-tip">💡 화면을 끄고 달릴 땐 폰 음악 앱(유튜브뮤직·멜론·스포티파이)을 먼저 틀어 두시면 끊기지 않고 심장ON 음성 안내만 얹혀 나와요</p>
       <p class="fine">유튜브 광고가 나올 수 있어요. 목록을 접어도 영상은 화면에 그대로 보여요(유튜브 정책).</p>`;
 
     body.querySelectorAll('.mt-play').forEach((b) => { b.onclick = () => playMy(Number(b.dataset.i)); });
