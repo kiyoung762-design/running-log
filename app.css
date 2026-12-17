@@ -613,7 +613,7 @@ input{ font-family:inherit; }
 .rsplits::-webkit-scrollbar{ display:none; }
 .rsplits span{ flex:0 0 auto; display:flex; align-items:baseline; gap:5px; padding:6px 10px; border-radius:9px; background:var(--soft); font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
 .rsplits span b{ font-size:10.5px; font-weight:800; color:var(--faint); }
-.condpick{ margin-top:14px; }
+.condpick{ margin:14px 0 16px; }
 .condpick .ck{ display:block; font-size:12px; font-weight:700; color:var(--sub); margin-bottom:7px; }
 .condbtns{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:7px; }
 .condbtns button{ height:52px; border-radius:12px; background:var(--soft); font-size:12px; font-weight:700; color:var(--sub); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
