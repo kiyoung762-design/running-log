@@ -56,7 +56,7 @@
     wake: null,
     wakeOk: null,
     follow: true,
-    setting: { voice: true, vib: true, goal: 0, music: '', autopause: false },
+    setting: { voice: true, vib: true, goal: 0, music: '', autopause: false, mplTab: 'file' },
     dest: null,          // 목적지 { lat, lng, name }
     dest0: 0,            // 출발할 때 남은 직선거리(m)
     arrived: false,
@@ -180,7 +180,9 @@
     if (typeof v.vib === 'boolean') S.setting.vib = v.vib;
     if (typeof v.goal === 'number' && v.goal >= 0) S.setting.goal = v.goal;
     if (typeof v.music === 'string') S.setting.music = v.music;
+    if (v.mplTab === 'file' || v.mplTab === 'yt') S.setting.mplTab = v.mplTab;
     if (typeof v.autopause === 'boolean') S.setting.autopause = v.autopause;
+    MP.tab = S.setting.mplTab === 'yt' ? 'yt' : 'file';
     S.goal = S.setting.goal;
   }
   function saveSetting() { write(LS_SET, S.setting); }
@@ -242,17 +244,21 @@
 
   let duckTimer = null, ducked = false;
   function duck(on) {
-    if (!YT.player || !YT.playing) return;
+    const ytOn = !!(YT.player && YT.playing);
+    const locOn = !!(LOC.el && LOC.playing);
+    if (!ytOn && !locOn) return;
     try {
       if (on && !ducked) {
         ducked = true;
-        YT.player.setVolume(Math.max(4, Math.round(YT.vol * 0.15)));
+        if (ytOn) YT.player.setVolume(Math.max(4, Math.round(YT.vol * 0.15)));
+        if (locOn) LOC.el.volume = 0.15;
         clearTimeout(duckTimer);
         duckTimer = setTimeout(() => duck(false), 12000);   // 안전장치
       } else if (!on && ducked) {
         ducked = false;
         clearTimeout(duckTimer);
-        YT.player.setVolume(YT.vol);
+        if (YT.player) { try { YT.player.setVolume(YT.vol); } catch (e) { } }
+        if (LOC.el) { try { LOC.el.volume = 1; } catch (e) { } }
       }
     } catch (e) { }
   }
@@ -1152,12 +1158,34 @@
   }
   function closeModal() { $('#modal').hidden = true; }
 
-  /* ── 유튜브 음악 · 내 플레이리스트 ─────────────────────── */
-  // 유튜브 IFrame 정책: 플레이어는 화면에서 200×200px 아래로 줄이거나 숨길 수 없다.
-  // 그래서 미니 플레이어를 작게 줄이지 않고, 목록을 접으면 지도 위에 16:9 카드로 남긴다.
+  /* ── 음악 — 내 폰 음악 파일(IndexedDB) + 유튜브 플레이리스트 ──
+     · 내 파일: 폰에 있는 MP3·M4A·WAV 등을 IndexedDB에 담아 두고 HTMLAudioElement로 재생한다.
+       영상 자리가 필요 없어서 지도 위에 컴팩트한 오디오 바만 놓는다(지도가 넓어짐).
+     · 유튜브: IFrame 정책상 200×200px 아래로 줄이거나 숨길 수 없어 16:9 카드로 남긴다.
+     · 두 모드는 목록 시트의 '내 파일' / '유튜브' 탭으로 오간다. */
   const YT = { player: null, ready: false, playing: false, vol: 70, name: '', kind: null, list: null, video: null, errors: 0, idx: -1 };
-  const MP = { open: false, timer: null };
+  const MP = { open: false, timer: null, tab: 'file' };
+  const LOC = {
+    el: null, url: null, idx: -1, playing: false, repeat: 'all', shuffle: false,
+    tracks: [], loaded: false, loading: null, busy: false, noIdb: false, seeking: false
+  };
+  const LS_MPFILE = 'runlog.mpfile.v1';
+  const LOC_DB = 'runlog-audio', LOC_STORE = 'tracks';
 
+  const fmtBytes = (n) => {
+    n = Number(n) || 0;
+    if (n < 1024) return Math.round(n) + 'B';
+    if (n < 1048576) return Math.round(n / 1024) + 'KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + 'MB';
+    return (n / 1073741824).toFixed(2) + 'GB';
+  };
+  const fmtPlayTime = (sec) => {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  };
+
+  /* ── 유튜브 내 플레이리스트 (localStorage) ── */
   function myTracks() {
     const v = read(LS_MYPL, []);
     if (!Array.isArray(v)) return [];
@@ -1208,14 +1236,469 @@
     return null;
   }
 
-  /* 패널 — 접힌(dock) 상태는 달리기 화면 맨 위 칸에 흐름으로 놓인다(지도를 덮지 않는다).
-     목록을 열면(open) 화면 아래에서 올라오는 시트가 된다. */
+  /* ── 내 폰 음악 저장소 (IndexedDB: runlog-audio/tracks) ── */
+  let _locDbP = null;
+  function locDb() {
+    if (_locDbP) return _locDbP;
+    _locDbP = new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error('no-idb')); return; }
+      let req;
+      try { req = indexedDB.open(LOC_DB, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(LOC_STORE)) db.createObjectStore(LOC_STORE, { keyPath: 'id' });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { try { db.close(); } catch (e) { } _locDbP = null; };
+        resolve(db);
+      };
+      req.onerror = () => reject(req.error || new Error('idb-open'));
+      req.onblocked = () => reject(new Error('idb-blocked'));
+    }).catch((e) => { _locDbP = null; throw e; });
+    return _locDbP;
+  }
+  function locAll() {
+    return locDb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(LOC_STORE, 'readonly');
+      const rq = tx.objectStore(LOC_STORE).getAll();
+      rq.onsuccess = () => resolve(Array.isArray(rq.result) ? rq.result : []);
+      rq.onerror = () => reject(rq.error || new Error('idb-read'));
+    }));
+  }
+  function locWrite(mode, fn) {
+    return locDb().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction(LOC_STORE, mode); } catch (e) { reject(e); return; }
+      try { fn(tx.objectStore(LOC_STORE)); } catch (e) { reject(e); return; }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error('idb-write'));
+      tx.onabort = () => reject(tx.error || new Error('idb-abort'));
+    }));
+  }
+  const locPut = (rec) => locWrite('readwrite', (st) => st.put(rec));
+  const locDelete = (id) => locWrite('readwrite', (st) => st.delete(id));
+  const locClearTracks = () => locWrite('readwrite', (st) => st.clear());
+
+  function loadLocPref() {
+    const v = read(LS_MPFILE, null) || {};
+    if (v.repeat === 'all' || v.repeat === 'one' || v.repeat === 'off') LOC.repeat = v.repeat;
+    if (typeof v.shuffle === 'boolean') LOC.shuffle = v.shuffle;
+  }
+  function saveLocPref() { write(LS_MPFILE, { repeat: LOC.repeat, shuffle: LOC.shuffle }); }
+
+  function loadLocalTracks() {
+    LOC.loading = locAll().then((all) => {
+      LOC.noIdb = false;
+      all.sort((a, b) => ((Number(a.order) || 0) - (Number(b.order) || 0)) || ((a.addedAt || 0) - (b.addedAt || 0)));
+      LOC.tracks = all.filter((t) => t && t.id && t.blob);
+    }).catch(() => {
+      LOC.noIdb = true;
+      LOC.tracks = [];
+    }).then(() => {
+      LOC.loaded = true; LOC.loading = null;
+      if (LOC.idx >= LOC.tracks.length) LOC.idx = -1;
+      if (MP.open) renderMusicBody();
+      locSyncState(); locSyncProgress();
+      return LOC.tracks;
+    });
+    return LOC.loading;
+  }
+
+  function probeDuration(f) {
+    return new Promise((resolve) => {
+      let u = null, a = null, done = false;
+      const fin = (d) => {
+        if (done) return; done = true;
+        try { if (a) { a.onloadedmetadata = null; a.onerror = null; a.src = ''; } } catch (e) { }
+        try { if (u) URL.revokeObjectURL(u); } catch (e) { }
+        resolve(isFinite(d) && d > 0 ? d : 0);
+      };
+      try {
+        u = URL.createObjectURL(f);
+        a = new Audio();
+        a.preload = 'metadata';
+        a.onloadedmetadata = () => fin(a.duration);
+        a.onerror = () => fin(0);
+        setTimeout(() => fin(a.duration), 5000);
+        a.src = u;
+      } catch (e) { fin(0); }
+    });
+  }
+
+  function openLocalPick() {
+    const inp = $('#locPick');
+    if (!inp) return;
+    try { inp.value = ''; } catch (e) { }
+    inp.click();
+  }
+
+  async function addLocalFiles(files) {
+    const arr = Array.from(files || []).filter(Boolean);
+    if (!arr.length) return;
+    if (LOC.busy) { toast('아직 곡을 담는 중이에요', '⏳'); return; }
+    if (LOC.noIdb) { toast('이 브라우저에서는 곡을 저장할 수 없어요', '🎵'); return; }
+    const okExt = /\.(mp3|m4a|m4b|aac|wav|wave|ogg|oga|opus|flac|weba|webm|aif|aiff|wma)$/i;
+    const list = arr.filter((f) => String(f.type || '').startsWith('audio/') || okExt.test(String(f.name || '')));
+    if (!list.length) { toast('오디오 파일이 아니에요 (MP3 · M4A · WAV 등)', '🎵'); return; }
+    LOC.busy = true;
+    const tick = (txt) => { const b = $('#locAdd'); if (b) b.textContent = txt; };
+    tick('담는 중…');
+    toast('곡을 담는 중이에요…', '⏳');
+    let added = 0, dup = 0, failed = 0, quota = false;
+    try {
+      const existing = await locAll().catch(() => []);
+      const have = new Set(existing.map((t) => String(t.fp || '')));
+      let order = existing.reduce((m, t) => Math.max(m, Number(t.order) || 0), -1) + 1;
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        tick(`담는 중… (${i + 1}/${list.length})`);
+        const fp = `${f.name || ''}|${f.size || 0}|${f.lastModified || 0}`;
+        if (have.has(fp)) { dup++; continue; }
+        const dur = await probeDuration(f);
+        const rec = {
+          id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+          name: String(f.name || '음악'),
+          title: (String(f.name || '').replace(/\.[^.]+$/, '').trim() || ('내 곡 ' + (order + 1))).slice(0, 80),
+          size: Number(f.size) || 0,
+          type: String(f.type || ''),
+          dur: Math.round(dur * 10) / 10,
+          order: order++,
+          addedAt: Date.now(),
+          lastModified: Number(f.lastModified) || 0,
+          fp,
+          blob: f
+        };
+        try { await locPut(rec); added++; have.add(fp); }
+        catch (e) {
+          const nm = String((e && e.name) || '') + ' ' + String((e && e.message) || '');
+          if (/quota|space|storage/i.test(nm)) { quota = true; break; }
+          failed++;
+        }
+      }
+    } finally {
+      LOC.busy = false;
+      await loadLocalTracks();
+    }
+    if (quota) toast('저장 공간이 부족해 여기까지만 담았어요. 곡을 줄이거나 비운 뒤 다시 해 보세요', '⚠️');
+    else if (!added && dup && !failed) toast('이미 담은 곡이에요', '🎵');
+    else if (added) {
+      const extra = [];
+      if (dup) extra.push(`이미 담긴 ${dup}곡은 건너뜀`);
+      if (failed) extra.push(`${failed}곡은 담지 못함`);
+      toast(`${added}곡을 담았어요${extra.length ? ' · ' + extra.join(' · ') : ''}`, '🎵');
+    } else if (failed) toast('곡을 담지 못했어요', '🎵');
+  }
+
+  /* ── 내 폰 음악 재생기 (HTMLAudioElement + Media Session) ── */
+  function locDurOf() {
+    const a = LOC.el;
+    if (a && isFinite(a.duration) && a.duration > 0) return a.duration;
+    const t = LOC.idx >= 0 ? LOC.tracks[LOC.idx] : null;
+    return (t && t.dur) || 0;
+  }
+
+  function locEnsureAudio() {
+    if (LOC.el) return LOC.el;
+    const a = new Audio();
+    a.preload = 'auto';
+    a.volume = 1;
+    a.addEventListener('play', () => { LOC.playing = true; locSyncState(); });
+    a.addEventListener('pause', () => { LOC.playing = false; locSyncState(); });
+    a.addEventListener('ended', () => { LOC.playing = false; locOnEnded(); });
+    a.addEventListener('timeupdate', locSyncProgress);
+    a.addEventListener('loadedmetadata', () => { locSyncProgress(); locSyncState(); });
+    a.addEventListener('durationchange', locSyncProgress);
+    a.addEventListener('error', () => {
+      const s = String((LOC.el && (LOC.el.currentSrc || LOC.el.src)) || '');
+      if (!/^blob:/.test(s)) return;
+      toast('이 곡은 재생할 수 없어요. 다른 곡을 골라 주세요', '🎵');
+      LOC.playing = false; locSyncState();
+    });
+    LOC.el = a;
+    return a;
+  }
+
+  function locDetach() {
+    const a = LOC.el;
+    if (a) {
+      try { a.pause(); } catch (e) { }
+      try { a.removeAttribute('src'); a.load(); } catch (e) { }
+    }
+    if (LOC.url) { try { URL.revokeObjectURL(LOC.url); } catch (e) { } LOC.url = null; }
+    LOC.idx = -1; LOC.playing = false; LOC.seeking = false;
+    locSyncState(); locSyncProgress();
+  }
+
+  function playLocal(i, opts) {
+    opts = opts || {};
+    const list = LOC.tracks;
+    if (!list.length) { toast('먼저 폰에서 음악 파일을 골라 주세요', '🎵'); return; }
+    const n = ((Math.round(Number(i) || 0) % list.length) + list.length) % list.length;
+    const t = list[n];
+    if (!t || !t.blob) return;
+    if (YT.player) { try { YT.player.pauseVideo(); } catch (e) { } destroyPlayer(); }
+    if (MP.tab !== 'file') { MP.tab = 'file'; S.setting.mplTab = 'file'; saveSetting(); applyTabUI(); }
+    const a = locEnsureAudio();
+    if (LOC.url) { try { URL.revokeObjectURL(LOC.url); } catch (e) { } }
+    LOC.url = URL.createObjectURL(t.blob);
+    LOC.idx = n;
+    try { a.pause(); } catch (e) { }
+    a.src = LOC.url;
+    try { a.currentTime = 0; } catch (e) { }
+    a.volume = ducked ? 0.15 : 1;
+    if (!opts.paused) {
+      let p;
+      try { p = a.play(); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(() => {
+        LOC.playing = false; locSyncState();
+        toast('재생을 시작하지 못했어요. 재생 버튼을 눌러 주세요', '🎵');
+      });
+    }
+    S.setting.music = 'file:' + t.id; saveSetting();
+    locSyncProgress(); locSyncState();
+    if (MP.open) renderMusicBody();
+  }
+
+  function locResume() {
+    if (!LOC.tracks.length) return;
+    const a = LOC.el;
+    if (LOC.idx < 0 || !a || !a.getAttribute('src')) { playLocal(0); return; }
+    let p;
+    try { p = a.play(); } catch (e) { p = null; }
+    if (p && p.catch) p.catch(() => { });
+  }
+
+  function locToggle() {
+    if (!LOC.tracks.length) { openLocalPick(); return; }
+    const a = LOC.el;
+    if (LOC.idx < 0 || !a || !a.getAttribute('src')) { playLocal(0); return; }
+    if (a.paused) {
+      let p;
+      try { p = a.play(); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(() => { toast('재생하지 못했어요', '🎵'); });
+    } else { try { a.pause(); } catch (e) { } }
+  }
+
+  function locRestart() {
+    const a = LOC.el;
+    if (!a || LOC.idx < 0) { playLocal(Math.max(0, LOC.idx)); return; }
+    try { a.currentTime = 0; } catch (e) { }
+    let p;
+    try { p = a.play(); } catch (e) { p = null; }
+    if (p && p.catch) p.catch(() => { });
+  }
+
+  function locPrev() {
+    const list = LOC.tracks;
+    if (!list.length) return;
+    if (LOC.idx < 0) { playLocal(0); return; }
+    playLocal(LOC.idx - 1);
+  }
+
+  function locNext(auto) {
+    const list = LOC.tracks;
+    if (!list.length) return;
+    if (LOC.idx < 0) { playLocal(0); return; }
+    if (auto && LOC.repeat === 'one') { locRestart(); return; }
+    let n;
+    if (LOC.shuffle && list.length > 1) {
+      do { n = Math.floor(Math.random() * list.length); } while (n === LOC.idx);
+    } else {
+      n = LOC.idx + 1;
+      if (n >= list.length) {
+        if (auto && LOC.repeat === 'off') { LOC.playing = false; locSyncState(); locSyncProgress(); return; }
+        n = 0;
+      }
+    }
+    playLocal(n);
+  }
+
+  function locOnEnded() {
+    if (!LOC.tracks.length || LOC.idx < 0) { locSyncState(); return; }
+    if (LOC.repeat === 'one') { locRestart(); return; }
+    locNext(true);
+  }
+
+  async function removeLocalTrack(id) {
+    const cur = LOC.idx >= 0 ? LOC.tracks[LOC.idx] : null;
+    const curId = cur ? cur.id : null;
+    id = String(id);
+    try { await locDelete(id); } catch (e) { toast('곡을 빼지 못했어요', '🎵'); return; }
+    await loadLocalTracks();
+    if (curId && curId !== id) {
+      LOC.idx = LOC.tracks.findIndex((t) => t.id === curId);
+      if (LOC.idx < 0) locDetach();
+    } else if (curId && curId === id) {
+      locDetach();
+      if (LOC.tracks.length) playLocal(0);
+    }
+    if (MP.open) renderMusicBody();
+    locSyncState(); locSyncProgress();
+    toast(LOC.tracks.length ? '곡을 뺐어요' : '내 폰 음악을 다 비웠어요', '🎵');
+  }
+
+  function askClearLocal() {
+    if (!LOC.tracks.length) return;
+    const total = LOC.tracks.reduce((s, t) => s + (t.size || 0), 0);
+    showModal({
+      title: '내 폰 음악을 모두 비울까요?',
+      body: `담아 둔 ${LOC.tracks.length}곡(${fmtBytes(total)})을 이 기기에서 지워요. 폰에 있는 원본 파일은 그대로예요.`,
+      buttons: [
+        { label: '그만두기', cls: 'btn-soft', onClick: closeModal },
+        {
+          label: '전체 비우기', cls: 'btn-primary', onClick: async () => {
+            closeModal();
+            try { await locClearTracks(); } catch (e) { toast('비우지 못했어요', '🎵'); return; }
+            await loadLocalTracks();
+            locDetach();
+            if (MP.open) renderMusicBody();
+            locSyncState(); locSyncProgress();
+            toast('내 폰 음악을 모두 비웠어요', '🎵');
+          }
+        }
+      ]
+    });
+  }
+
+  function updateMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      const ms = navigator.mediaSession;
+      let meta = null, state = 'none';
+      if (MP.tab === 'file' && LOC.idx >= 0 && LOC.tracks[LOC.idx]) {
+        const t = LOC.tracks[LOC.idx];
+        meta = { title: t.title || t.name || '내 음악', artist: '심장ON', album: '내 폰 음악' };
+        state = LOC.playing ? 'playing' : 'paused';
+      } else if (MP.tab === 'yt' && YT.player && YT.kind) {
+        meta = { title: YT.name || '유튜브 음악', artist: '심장ON', album: '유튜브' };
+        state = YT.playing ? 'playing' : 'paused';
+      }
+      if (meta && typeof MediaMetadata === 'function') {
+        const artwork = [];
+        try { artwork.push({ src: new URL('./icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }); } catch (e) { }
+        ms.metadata = new MediaMetadata({ title: meta.title, artist: meta.artist, album: meta.album, artwork });
+      } else if (!meta) {
+        ms.metadata = null;
+      }
+      try { ms.playbackState = state; } catch (e) { }
+    } catch (e) { }
+  }
+
+  function initMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const on = (a, fn) => { try { ms.setActionHandler(a, fn); } catch (e) { } };
+    on('play', () => {
+      if (MP.tab === 'file') locResume();
+      else if (YT.player) { try { YT.player.playVideo(); } catch (e) { } }
+    });
+    on('pause', () => {
+      if (MP.tab === 'file') { if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } } }
+      else if (YT.player) { try { YT.player.pauseVideo(); } catch (e) { } }
+    });
+    on('previoustrack', () => {
+      if (MP.tab === 'file') locPrev();
+      else if (YT.player) musicPrev();
+    });
+    on('nexttrack', () => {
+      if (MP.tab === 'file') locNext(false);
+      else if (YT.player) musicNext(false);
+    });
+    on('seekto', (d) => {
+      if (!d || typeof d.seekTime !== 'number') return;
+      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = d.seekTime; } catch (e) { } }
+      else if (MP.tab === 'yt' && YT.player) { try { YT.player.seekTo(d.seekTime, true); } catch (e) { } }
+    });
+    on('seekbackward', (d) => {
+      const off = (d && d.seekOffset) || 10;
+      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.max(0, LOC.el.currentTime - off); } catch (e) { } }
+    });
+    on('seekforward', (d) => {
+      const off = (d && d.seekOffset) || 10;
+      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.min(locDurOf() || 1e9, LOC.el.currentTime + off); } catch (e) { } }
+    });
+  }
+
+  function locSyncState() {
+    const fab = $('#mplFile');
+    if (fab) fab.classList.toggle('playing', !!LOC.playing);
+    const btn = $('#fabPlay');
+    if (btn) {
+      btn.setAttribute('aria-label', LOC.playing ? '일시정지' : '재생');
+      btn.title = LOC.playing ? '일시정지' : '재생';
+    }
+    const t = $('#fabTitle'), s = $('#fabSub');
+    const list = LOC.tracks, cur = LOC.idx >= 0 ? list[LOC.idx] : null;
+    if (t && s) {
+      if (!list.length) { t.textContent = '내 폰 음악'; s.textContent = '폰에서 음악 파일을 골라 주세요'; }
+      else if (!cur) { t.textContent = '내 폰 음악'; s.textContent = `${list.length}곡 · 곡을 골라 주세요`; }
+      else {
+        t.textContent = cur.title || cur.name || ('내 곡 ' + (LOC.idx + 1));
+        s.textContent = `${LOC.idx + 1} / ${list.length}곡 · ${LOC.playing ? '재생 중' : '잠시 멈춤'}`;
+      }
+    }
+    const rp = $('#fabRepeat'), sh = $('#fabShuffle'), one = $('#fabRepOne');
+    if (rp) {
+      rp.classList.toggle('on', LOC.repeat !== 'off');
+      rp.setAttribute('aria-pressed', LOC.repeat !== 'off' ? 'true' : 'false');
+      const label = LOC.repeat === 'one' ? '한 곡 반복' : LOC.repeat === 'all' ? '전체 반복' : '반복 끔';
+      rp.setAttribute('aria-label', label); rp.title = label;
+    }
+    if (one) one.hidden = LOC.repeat !== 'one';
+    if (sh) {
+      sh.classList.toggle('on', LOC.shuffle);
+      sh.setAttribute('aria-pressed', LOC.shuffle ? 'true' : 'false');
+      sh.title = LOC.shuffle ? '셔플 켜짐' : '셔플';
+    }
+    updateMediaSession();
+  }
+
+  function locSyncProgress() {
+    const a = LOC.el;
+    const cur = a && isFinite(a.currentTime) ? a.currentTime : 0;
+    const dur = locDurOf();
+    const c = $('#fabCur'), d = $('#fabDur'), seek = $('#fabSeek');
+    if (c) c.textContent = fmtPlayTime(cur);
+    if (d) d.textContent = fmtPlayTime(dur);
+    if (seek) {
+      seek.disabled = !(LOC.idx >= 0);
+      if (!LOC.seeking) {
+        const pct = dur > 0 ? Math.max(0, Math.min(100, cur / dur * 100)) : 0;
+        seek.value = dur > 0 ? Math.round(pct * 10) : 0;
+        seek.style.setProperty('--p', pct.toFixed(1) + '%');
+      }
+    }
+  }
+
+  /* ── 패널 — 접힌(dock) 상태는 달리기 화면 맨 위 칸에 흐름으로 놓인다(지도를 덮지 않는다).
+     목록을 열면(open) 화면 아래에서 올라오는 시트가 된다. ── */
   function placeMusicPanel() {
     const p = $('#musicPanel');
     const run = $('#view-run');
     if (run) run.classList.toggle('has-music', !!p && !p.hidden);
     const card = $('#mplCard');
     if (card) { card.style.bottom = ''; card.style.top = ''; }
+  }
+
+  function applyTabUI() {
+    const p = $('#musicPanel');
+    if (!p) return;
+    p.dataset.tab = MP.tab;
+    const vid = $('#mplVideo'), bar = p.querySelector('.mpl-bar'), file = $('#mplFile');
+    if (vid) vid.hidden = MP.tab !== 'yt';
+    if (bar) bar.hidden = MP.tab !== 'yt';
+    if (file) file.hidden = MP.tab !== 'file';
+    document.querySelectorAll('.mpl-tab').forEach((b) => {
+      const on = b.dataset.tab === MP.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function hasMusicLoaded() {
+    if (MP.tab === 'file') return !!(LOC.el && LOC.idx >= 0 && LOC.el.getAttribute('src')) || !!LOC.playing;
+    return !!YT.player;
   }
 
   function showMusicPanel(mode) {
@@ -1225,11 +1708,13 @@
     MP.open = mode === 'open';
     p.classList.toggle('open', MP.open);
     p.classList.toggle('dock', !MP.open);
-    const lb = $('#mplList');
+    const lb = $('#mplList'), fl = $('#fabList');
     if (lb) lb.textContent = MP.open ? '접기' : '목록';
+    if (fl) fl.textContent = MP.open ? '접기' : '목록';
+    applyTabUI();
     if (MP.open) renderMusicBody();
     placeMusicPanel();
-    resizeMap(80);          // 유튜브 칸이 생기거나 사라지면 지도 크기도 다시 잡는다
+    resizeMap(80);          // 음악 칸이 생기거나 사라지면 지도 크기도 다시 잡는다
   }
 
   function hideMusicPanel() {
@@ -1241,21 +1726,46 @@
     resizeMap(80);
   }
 
+  function setTab(tab, opts) {
+    opts = opts || {};
+    if (tab !== 'yt') tab = 'file';
+    const prev = MP.tab;
+    MP.tab = tab;
+    if (S.setting.mplTab !== tab) { S.setting.mplTab = tab; if (!opts.silent) saveSetting(); }
+    if (tab === 'file') {
+      // 유튜브 플레이어는 숨겨 두지 않고 내린다(임베드 플레이어 200px 정책).
+      if (YT.player) {
+        try { if (YT.playing) YT.player.pauseVideo(); } catch (e) { }
+        destroyPlayer();
+      }
+    } else {
+      // 내 폰 음악은 잠시 멈춘다(한 번에 한 소리만).
+      if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
+    }
+    applyTabUI();
+    updateMusicBar();
+    if (MP.open) renderMusicBody();
+    if (prev !== tab) { placeMusicPanel(); resizeMap(80); }
+  }
+
   function updateMusicBar() {
     const t = $('#mplTitle'), s = $('#mplSub');
-    if (!t || !s) return;
-    if (!YT.player) { t.textContent = '내 음악'; s.textContent = '플레이리스트에서 곡을 골라 주세요'; return; }
-    if (YT.kind === 'my') {
-      const list = myTracks();
-      t.textContent = YT.name || '내 음악';
-      s.textContent = `${Math.max(1, YT.idx + 1)} / ${list.length}곡 · 다음 곡 자동${YT.playing ? '' : ' · 잠시 멈춤'}`;
-    } else if (YT.kind === 'list') {
-      t.textContent = YT.name || '추천 플레이리스트';
-      s.textContent = YT.playing ? '재생 중 · 한 곡씩' : '잠시 멈춤';
-    } else {
-      t.textContent = YT.name || '내 영상';
-      s.textContent = YT.playing ? '재생 중 · 한 곡 반복' : '잠시 멈춤';
+    if (t && s) {
+      if (!YT.player) { t.textContent = '내 음악'; s.textContent = '플레이리스트에서 곡을 골라 주세요'; }
+      else if (YT.kind === 'my') {
+        const list = myTracks();
+        t.textContent = YT.name || '내 음악';
+        s.textContent = `${Math.max(1, YT.idx + 1)} / ${list.length}곡 · 다음 곡 자동${YT.playing ? '' : ' · 잠시 멈춤'}`;
+      } else if (YT.kind === 'list') {
+        t.textContent = YT.name || '추천 플레이리스트';
+        s.textContent = YT.playing ? '재생 중 · 한 곡씩' : '잠시 멈춤';
+      } else {
+        t.textContent = YT.name || '내 영상';
+        s.textContent = YT.playing ? '재생 중 · 한 곡 반복' : '잠시 멈춤';
+      }
     }
+    locSyncState();
+    locSyncProgress();
   }
 
   function createPlayer(kind, payload) {
@@ -1296,6 +1806,10 @@
   }
 
   async function musicPlay(kind, payload, name) {
+    if (MP.tab !== 'yt') {
+      if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
+      MP.tab = 'yt'; S.setting.mplTab = 'yt'; saveSetting(); applyTabUI();
+    }
     if (!MP.open && !YT.player) showMusicPanel('dock');
     const ok = await loadYT();
     if (!ok) { toast('유튜브를 불러오지 못했어요', '🎵'); return; }
@@ -1335,9 +1849,10 @@
     if (YT.kind === 'my') {
       const list = myTracks();
       if (!list.length) return;
-      playMy(auto ? YT.idx + 1 : YT.idx + 1);   // 마지막 곡 뒤에는 처음 곡으로 돌아 계속 튼다
+      playMy(YT.idx + 1);   // 마지막 곡 뒤에는 처음 곡으로 돌아 계속 튼다
       return;
     }
+    if (!YT.player) return;
     try {
       if (YT.kind === 'list') { if (auto) YT.player.playVideoAt(0); else YT.player.nextVideo(); }
       else { YT.player.seekTo(0); YT.player.playVideo(); }
@@ -1346,6 +1861,7 @@
 
   function musicPrev() {
     if (YT.kind === 'my') { playMy(YT.idx - 1); return; }
+    if (!YT.player) return;
     try {
       if (YT.kind === 'list') YT.player.previousVideo();
       else { YT.player.seekTo(0); YT.player.playVideo(); }
@@ -1358,6 +1874,7 @@
     YT.kind = null; YT.list = null; YT.video = null; YT.idx = -1; YT.name = '';
     const v = $('#mplVideo');
     if (v) { v.classList.remove('has-player'); v.innerHTML = '<div id="ytPlayer"></div><div class="mpl-ph"><span>🎧</span><b>곡을 고르면<br>여기서 재생돼요</b></div>'; }
+    updateMediaSession();
   }
 
   function musicStop() {
@@ -1368,9 +1885,65 @@
     toast('음악을 멈췄어요. 화면을 끄고 달릴 땐 폰 음악 앱을 켜 두세요', '⏹');
   }
 
-  function renderMusicBody() {
-    const body = $('#mplBody');
-    if (!body) return;
+  function stopFileMusic() {
+    if (LOC.el) { try { LOC.el.pause(); } catch (e) { } }
+    hideMusicPanel();
+    locSyncState();
+    toast('음악을 멈췄어요. 화면을 끄고 달릴 땐 폰 음악 앱을 켜 두세요', '⏹');
+  }
+
+  function fillQuotaLine() {
+    const el = $('#locQuota');
+    if (!el) return;
+    el.textContent = '';
+    if (!navigator.storage || !navigator.storage.estimate) return;
+    navigator.storage.estimate().then((est) => {
+      const now = $('#locQuota');
+      if (!now || !est || !est.quota) return;
+      now.textContent = `앱 저장 공간: ${fmtBytes(est.quota)} 중 ${fmtBytes(est.usage || 0)} 사용 중`;
+    }).catch(() => { });
+  }
+
+  function renderLocalBody(body) {
+    const list = LOC.tracks;
+    const total = list.reduce((s, t) => s + (t.size || 0), 0);
+    const rows = list.length ? list.map((t, i) => `
+        <div class="mtrack${LOC.idx === i ? ' on' : ''}">
+          <button class="mt-play" data-i="${i}">
+            <span class="mt-n">${i + 1}</span>
+            <span class="mt-tt"><span class="mt-t">${escapeHtml(t.title || t.name || ('내 곡 ' + (i + 1)))}</span>
+            <span class="mt-s">${t.dur ? fmtPlayTime(t.dur) + ' · ' : ''}${fmtBytes(t.size || 0)}</span></span>
+          </button>
+          <button class="mt-del" data-del="${escapeHtml(t.id)}" aria-label="이 곡 빼기">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>`).join('')
+      : '<p class="mpl-empty">폰에 저장된 음악 파일(MP3 · M4A · WAV …)을 골라 담아 보세요.<br>담은 곡은 이 기기에만 저장돼요.</p>';
+
+    body.innerHTML = `
+      <div class="mpl-h"><span>내 폰 음악</span><em>${list.length ? `${list.length}곡 · ${fmtBytes(total)}` : '아직 없음'}</em></div>
+      <div class="mpl-mylist">${rows}</div>
+      <div class="mpl-fileadd">
+        <button id="locAdd" class="fileadd${list.length ? '' : ' big'}">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/></svg>
+          <span>${list.length ? '곡 더 담기' : '폰에서 음악 고르기'}</span>
+        </button>
+        <p class="fine">MP3 · M4A · WAV · OGG · FLAC 등 폰에 있는 오디오 파일을 여러 곡 한 번에 고를 수 있어요.</p>
+      </div>
+      ${list.length ? `<div class="mpl-meta"><span>이 기기에 ${fmtBytes(total)} 저장됨</span><button id="locClear">전체 비우기</button></div>` : ''}
+      <p class="mpl-tip">💡 담은 곡은 이 기기(브라우저) 안에만 저장되고 서버로 올라가지 않아요. 파일이 크거나 곡이 많으면 기기 저장 공간을 차지하고, 브라우저 데이터를 지우면 곡도 함께 지워져요.</p>
+      <p class="fine mpl-storage" id="locQuota"></p>`;
+
+    body.querySelectorAll('.mt-play').forEach((b) => { b.onclick = () => playLocal(Number(b.dataset.i)); });
+    body.querySelectorAll('.mt-del').forEach((b) => { b.onclick = () => removeLocalTrack(b.dataset.del); });
+    const add = body.querySelector('#locAdd');
+    if (add) add.onclick = openLocalPick;
+    const clr = body.querySelector('#locClear');
+    if (clr) clr.onclick = askClearLocal;
+    fillQuotaLine();
+  }
+
+  function renderYtBody(body) {
     const list = myTracks();
     const rows = list.length ? list.map((t, i) => `
         <div class="mtrack${YT.player && YT.kind === 'my' && YT.idx === i ? ' on' : ''}">
@@ -1389,7 +1962,7 @@
         <input id="myUrl" type="text" placeholder="유튜브 링크 또는 영상 ID" autocomplete="off" inputmode="url">
         <button id="myAdd">플레이리스트에 추가</button>
       </div>
-      <p class="mpl-tip">💡 화면을 끄고 달릴 땐 폰 음악 앱(유튜브뮤직·멜론·스포티파이)을 먼저 틀어 두시면 끊기지 않고 심장ON 음성 안내만 얹혀 나와요</p>
+      <p class="mpl-tip">💡 화면을 끄고 달릴 땐 폰 음악 앱(유튜브뮤직·멜론·스포티파이)을 먼저 틀어 두시면 끊기지 않고 심장ON 음성 안내만 얹혀 나와요. 폰에 있는 MP3 파일은 「내 파일」 탭에서 바로 들을 수 있어요.</p>
       <div class="mpl-h"><span>추천 플레이리스트</span><em>바로 재생</em></div>
       <div class="pllist">
         ${PLAYLISTS.map((p) => `
@@ -1436,6 +2009,12 @@
     if (vol) {
       vol.oninput = () => { YT.vol = Number(vol.value); try { if (YT.player) YT.player.setVolume(YT.vol); } catch (e) { } };
     }
+  }
+
+  function renderMusicBody() {
+    const body = $('#mplBody');
+    if (!body) return;
+    if (MP.tab === 'file') renderLocalBody(body); else renderYtBody(body);
   }
 
   function openMusic() {
@@ -2487,11 +3066,55 @@
     $('#goalDest').onclick = askDestPick;
     $('#pickCancel').onclick = () => { M.pick = false; $('#pickHint').hidden = true; };
     $('#openMusic').onclick = openMusic;
-    $('#mplScrim').onclick = () => { if (YT.player) showMusicPanel('dock'); else hideMusicPanel(); };
+    $('#mplScrim').onclick = () => { if (hasMusicLoaded()) showMusicPanel('dock'); else hideMusicPanel(); };
     $('#mplList').onclick = () => showMusicPanel(MP.open ? 'dock' : 'open');
     $('#mplNext').onclick = () => musicNext(false);
     $('#mplPrev').onclick = () => musicPrev();
     $('#mplClose').onclick = () => musicStop();
+    // 음악 탭 — 내 파일 / 유튜브
+    const tabFile = $('#tabFile'), tabYt = $('#tabYt');
+    if (tabFile) tabFile.onclick = () => { if (MP.tab !== 'file') setTab('file'); };
+    if (tabYt) tabYt.onclick = () => { if (MP.tab !== 'yt') setTab('yt'); };
+    const closeFile = $('#mplCloseFile');
+    if (closeFile) closeFile.onclick = stopFileMusic;
+    // 내 파일 컴팩트 오디오 바
+    const fabPrev = $('#fabPrev'), fabNext = $('#fabNext'), fabPlay = $('#fabPlay');
+    if (fabPrev) fabPrev.onclick = () => locPrev();
+    if (fabNext) fabNext.onclick = () => locNext(false);
+    if (fabPlay) fabPlay.onclick = () => locToggle();
+    const fabAdd = $('#fabAdd'); if (fabAdd) fabAdd.onclick = openLocalPick;
+    const fabList = $('#fabList'); if (fabList) fabList.onclick = () => showMusicPanel(MP.open ? 'dock' : 'open');
+    const fabShuffle = $('#fabShuffle');
+    if (fabShuffle) fabShuffle.onclick = () => {
+      LOC.shuffle = !LOC.shuffle; saveLocPref(); locSyncState();
+      toast(LOC.shuffle ? '셔플을 켰어요' : '셔플을 껐어요', '🔀');
+    };
+    const fabRepeat = $('#fabRepeat');
+    if (fabRepeat) fabRepeat.onclick = () => {
+      LOC.repeat = LOC.repeat === 'all' ? 'one' : LOC.repeat === 'one' ? 'off' : 'all';
+      saveLocPref(); locSyncState();
+      toast(LOC.repeat === 'all' ? '전체 반복' : LOC.repeat === 'one' ? '한 곡 반복' : '반복 끄기', '🔁');
+    };
+    const locPick = $('#locPick');
+    if (locPick) locPick.onchange = (ev) => {
+      const fs = Array.from(ev.target.files || []);
+      try { ev.target.value = ''; } catch (e) { }
+      addLocalFiles(fs);
+    };
+    const seek = $('#fabSeek');
+    if (seek) {
+      const preview = () => {
+        const a = LOC.el, dur = locDurOf();
+        if (a && dur > 0) { try { a.currentTime = (Number(seek.value) / 1000) * dur; } catch (e) { } }
+        const c = $('#fabCur'); if (c) c.textContent = fmtPlayTime(dur * Number(seek.value) / 1000);
+        seek.style.setProperty('--p', (Number(seek.value) / 10).toFixed(1) + '%');
+      };
+      seek.addEventListener('pointerdown', () => { LOC.seeking = true; });
+      seek.addEventListener('input', () => { LOC.seeking = true; preview(); });
+      seek.addEventListener('change', () => { preview(); LOC.seeking = false; });
+      seek.addEventListener('pointerup', () => { LOC.seeking = false; });
+      seek.addEventListener('touchend', () => { LOC.seeking = false; });
+    }
     const lockBadge = $('#lockBadge');
     if (lockBadge) {
       lockBadge.addEventListener('pointerdown', (e) => {
@@ -3587,6 +4210,11 @@
   function boot() {
     loadSetting();
     loadSim();
+    loadLocPref();
+    initMediaSession();
+    applyTabUI();
+    locSyncState(); locSyncProgress();
+    loadLocalTracks();      // 내 폰 음악(IndexedDB)은 앱을 다시 열어도 그대로 남는다
     $('#tgVoice').classList.toggle('on', S.setting.voice);
     $('#tgVib').classList.toggle('on', S.setting.vib);
     bind();

@@ -194,7 +194,7 @@ input{ font-family:inherit; }
 .mpl-ic.wide{ width:auto; padding:0 10px; font-size:11.5px; font-weight:800; letter-spacing:-.01em; }
 .mpl-ic:active{ background:#e8ecf0; }
 .mpl-body{ display:none; }
-.mpl.open .mpl-body{ display:block; padding:14px 16px 16px; overflow-y:auto; max-height:calc(92dvh - 214px); -webkit-overflow-scrolling:touch; }
+.mpl.open .mpl-body{ display:block; flex:1 1 auto; min-height:0; padding:14px 16px 16px; overflow-y:auto; -webkit-overflow-scrolling:touch; }
 .mpl-h{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:0 0 8px; font-size:12.5px; font-weight:800; letter-spacing:-.01em; }
 .mpl-h em{ font-style:normal; font-size:10.5px; font-weight:700; color:var(--faint); }
 .mpl-mylist{ display:flex; flex-direction:column; gap:6px; margin-bottom:11px; }
@@ -216,6 +216,85 @@ input{ font-family:inherit; }
 .mpl-tip{ margin:12px 0 8px; padding:11px 12px; border-radius:12px; background:var(--accent-soft); color:#9a3412; font-size:11.5px; font-weight:600; line-height:1.6; }
 .mpl-body .volrow{ margin:4px 0 2px; }
 .mpl-body .fine{ margin:0; font-size:10.5px; color:var(--faint); font-weight:600; line-height:1.5; }
+
+/* ── 음악 탭(내 파일 · 유튜브) — 목록 시트(open)에서만 보인다 ── */
+.mpl-tabs{ display:none; flex:0 0 auto; align-items:center; gap:6px; padding:10px 12px 9px; background:#fff; }
+.mpl.open .mpl-tabs{ display:flex; }
+.mpl-tab{ height:30px; padding:0 14px; border-radius:999px; background:var(--soft); color:var(--sub); font-size:12px; font-weight:800; letter-spacing:-.01em; }
+.mpl-tab.on{ background:var(--ink); color:#fff; }
+.mpl-tab:active{ opacity:.85; }
+.mpl-tabx{ margin-left:auto; height:30px; padding:0 10px; border-radius:9px; color:var(--sub); font-size:11.5px; font-weight:800; letter-spacing:-.01em; }
+.mpl-tabx:active{ background:var(--soft); }
+.mpl[data-tab="yt"] .mpl-tabx{ display:none; }   /* 유튜브는 바로 아래 바의 ✕ 로 끈다 */
+.mpl-video[hidden], .mpl-bar[hidden], .fab[hidden]{ display:none !important; }
+
+/* ── 내 파일: 컴팩트 오디오 바 ───────────────────────────
+   유튜브 200px 영상 자리 없이 곡명·재생/일시정지·이전/다음·셔플/반복·곡 추가/목록·진행 바만 담는다. */
+.fab{ flex:0 0 auto; background:#fff; }
+.fab-main{ display:flex; align-items:center; gap:5px; padding:6px 7px 2px 6px; }
+.fab-ctl, .fab-tools{ flex:0 0 auto; display:flex; align-items:center; gap:1px; }
+.fab-ic{ position:relative; width:28px; height:30px; border-radius:9px; color:var(--ink); display:flex; align-items:center; justify-content:center; }
+.fab-ic:active{ background:var(--soft); }
+.fab-ic.sm{ width:25px; height:28px; color:var(--sub); }
+.fab-ic.tgl.on{ color:var(--accent); background:var(--accent-soft); }
+.fab-ic.wide{ width:auto; padding:0 7px; font-size:11px; font-weight:800; letter-spacing:-.01em; }
+.fab-play{ flex:0 0 auto; width:34px; height:34px; margin:0 1px; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(255,77,20,.28); }
+.fab-play:active{ transform:scale(.96); }
+.fab-play .ic-pause{ display:none; }
+.fab.playing .fab-play .ic-play{ display:none; }
+.fab.playing .fab-play .ic-pause{ display:block; }
+.fab-now{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; padding-left:3px; }
+.fab-now b{ font-size:12.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fab-now span{ font-size:10.5px; font-weight:600; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fab-one{ position:absolute; right:2px; bottom:2px; font-style:normal; font-size:8px; font-weight:900; line-height:1; color:var(--accent); }
+.fab-one[hidden]{ display:none; }
+.fab-prog{ display:flex; align-items:center; gap:7px; padding:0 10px 5px 11px; }
+.fab-prog span{ flex:0 0 auto; min-width:24px; font-size:9.5px; font-weight:700; color:var(--faint); font-variant-numeric:tabular-nums; text-align:center; }
+.fab-prog input[type=range]{ flex:1 1 auto; min-width:0; height:16px; margin:0; background:transparent; accent-color:var(--accent); -webkit-appearance:none; appearance:none; }
+.fab-prog input[type=range]::-webkit-slider-runnable-track{ height:4px; border-radius:999px; background:linear-gradient(to right, var(--accent) 0%, var(--accent) var(--p,0%), #e6e9ed var(--p,0%), #e6e9ed 100%); }
+.fab-prog input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:11px; height:11px; margin-top:-3.5px; border-radius:50%; background:#fff; border:2.5px solid var(--accent); box-shadow:0 1px 3px rgba(16,24,40,.25); }
+.fab-prog input[type=range]::-moz-range-track{ height:4px; border-radius:999px; background:#e6e9ed; }
+.fab-prog input[type=range]::-moz-range-progress{ height:4px; border-radius:999px; background:var(--accent); }
+.fab-prog input[type=range]::-moz-range-thumb{ width:8px; height:8px; border-radius:50%; background:#fff; border:2.5px solid var(--accent); }
+.fab-prog input[type=range]:disabled{ opacity:.5; }
+/* 목록 시트를 열었을 때는 오디오 히어로: 곡명 줄을 위에 꽉 채우고, 아래 줄에 컨트롤 */
+.mpl.open .fab{ background:linear-gradient(180deg,#fff6f1 0%,#fff 100%); border-bottom:1px solid var(--line); }
+.mpl.open .fab-main{ flex-wrap:wrap; padding:12px 12px 4px 12px; gap:6px 4px; }
+.mpl.open .fab-now{ order:1; flex:1 1 100%; padding-left:2px; }
+.mpl.open .fab-ctl, .mpl.open .fab-tools{ display:contents; }
+.mpl.open #fabShuffle{ order:2; }
+.mpl.open #fabPrev{ order:3; }
+.mpl.open #fabPlay{ order:4; }
+.mpl.open #fabNext{ order:5; }
+.mpl.open #fabRepeat{ order:6; }
+.mpl.open #fabAdd{ order:7; margin-left:auto; }
+.mpl.open #fabList{ order:8; }
+.mpl.open .fab-play{ width:46px; height:46px; margin:0 4px; }
+.mpl.open .fab-play svg{ width:22px; height:22px; }
+.mpl.open .fab-ic{ width:34px; height:36px; }
+.mpl.open .fab-ic.sm{ width:32px; height:36px; }
+.mpl.open .fab-ic.wide{ width:auto; padding:0 11px; height:36px; font-size:12px; }
+.mpl.open .fab-now b{ font-size:16px; }
+.mpl.open .fab-now span{ font-size:11.5px; }
+.mpl.open .fab-prog{ padding:2px 16px 12px; }
+.mpl.open .fab-prog span{ font-size:10.5px; }
+.mpl.open .fab-prog input[type=range]{ height:20px; }
+
+/* ── 내 파일 목록 ── */
+.mt-tt{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.mt-tt .mt-t{ display:block; }
+.mt-s{ font-size:10.5px; font-weight:600; color:var(--faint); letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mtrack.on .mt-s{ color:#c2582c; }
+.mpl-fileadd{ display:flex; flex-direction:column; gap:6px; margin:0 0 12px; }
+.fileadd{ display:flex; align-items:center; justify-content:center; gap:7px; height:44px; border-radius:12px; background:var(--accent); color:#fff; font-size:13px; font-weight:800; letter-spacing:-.01em; box-shadow:0 4px 12px rgba(255,77,20,.24); }
+.fileadd.big{ height:50px; font-size:14px; }
+.fileadd:active{ opacity:.92; }
+.fileadd:disabled{ opacity:.6; }
+.mpl-fileadd .fine{ margin:0; }
+.mpl-meta{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 2px; padding:0 2px; font-size:11px; font-weight:700; color:var(--sub); }
+.mpl-meta button{ flex:0 0 auto; padding:7px 10px; border-radius:9px; background:var(--soft); color:var(--sub); font-size:11px; font-weight:800; }
+.mpl-meta button:active{ background:#e8ecf0; }
+.mpl-storage{ margin-top:2px; }
 
 /* ── 화면 잠금 ─────────────────────────────────────────── */
 .lockscreen{
