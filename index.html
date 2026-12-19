@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css?v=58">
+<link rel="stylesheet" href="./app.css?v=59">
 </head>
 <body>
 
@@ -50,7 +50,8 @@
       <div class="mpl-scrim" id="mplScrim"></div>
       <div class="mpl-card" id="mplCard" role="dialog" aria-label="달리는 동안 음악">
         <div class="mpl-tabs" id="mplTabs" role="tablist" aria-label="음악 종류">
-          <button class="mpl-tab on" id="tabFile" data-tab="file" role="tab" aria-selected="true" aria-controls="mplBody">내 파일</button>
+          <button class="mpl-tab on" id="tabBuiltin" data-tab="builtin" role="tab" aria-selected="true" aria-controls="mplBody">기본 음악</button>
+          <button class="mpl-tab" id="tabFile" data-tab="file" role="tab" aria-selected="false" aria-controls="mplBody">내 파일</button>
           <button class="mpl-tab" id="tabYt" data-tab="yt" role="tab" aria-selected="false" aria-controls="mplBody">유튜브</button>
           <button class="mpl-tabx" id="mplCloseFile" aria-label="음악 끄기">음악 끄기</button>
         </div>
@@ -110,6 +111,44 @@
             <span id="fabCur">0:00</span>
             <input id="fabSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="재생 위치">
             <span id="fabDur">0:00</span>
+          </div>
+        </div>
+        <!-- 기본 음악 모드 — 앱에 들어 있는 무료 러닝 음악 4곡: 컴팩트 오디오 바 + 가로 곡 선택 칩 (영상 없음) -->
+        <div class="fab bil" id="mplBi" hidden>
+          <div class="fab-main">
+            <div class="fab-ctl">
+              <button class="fab-ic" id="bilPrev" aria-label="이전 곡" title="이전 곡">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 5h2v14H7zM19 5.6v12.8c0 .8-.9 1.3-1.6.8l-8-6.4a1 1 0 0 1 0-1.6l8-6.4c.7-.5 1.6 0 1.6.8z"/></svg>
+              </button>
+              <button class="fab-play" id="bilPlay" aria-label="재생" title="재생">
+                <svg class="ic-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.4.6 1.3 0 1.7l-9 6.8c-.7.5-1.7 0-1.7-.9z"/></svg>
+                <svg class="ic-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.3"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.3"/></svg>
+              </button>
+              <button class="fab-ic" id="bilNext" aria-label="다음 곡" title="다음 곡">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15 5h2v14h-2zM5 5.6v12.8c0 .8.9 1.3 1.6.8l8-6.4a1 1 0 0 0 0-1.6l-8-6.4C5.9 4.3 5 4.8 5 5.6z"/></svg>
+              </button>
+            </div>
+            <div class="fab-now">
+              <b id="bilTitle">워밍업 산책</b>
+              <span id="bilSub">115 BPM · 밝고 가벼운 시티팝 그루브</span>
+            </div>
+            <div class="fab-tools">
+              <button class="fab-ic sm tgl on" id="bilLoop" aria-label="연속 반복" title="연속 반복" aria-pressed="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 1 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 23-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <button class="fab-ic wide" id="bilList" aria-label="목록 열기">목록</button>
+            </div>
+          </div>
+          <div class="fab-prog">
+            <span id="bilCur">0:00</span>
+            <input id="bilSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="재생 위치">
+            <span id="bilDur">0:00</span>
+          </div>
+          <div class="bil-pick" id="bilPick" role="group" aria-label="기본 러닝 음악 고르기">
+            <button class="bil-chip on" data-i="0"><b>115</b>워밍업</button>
+            <button class="bil-chip" data-i="1"><b>130</b>조깅</button>
+            <button class="bil-chip" data-i="2"><b>145</b>파워</button>
+            <button class="bil-chip" data-i="3"><b>160</b>스퍼트</button>
           </div>
         </div>
         <div class="mpl-body" id="mplBody"></div>
@@ -383,7 +422,7 @@
   </div>
 </div>
 
-<script src="./app.js?v=57"></script>
+<script src="./app.js?v=59"></script>
 
 <!-- 👀 오늘 방문자 수 — 무료 경량 카운터(하루 1회 +1, 이후 조회). 실패해도 앱은 그대로 동작 -->
 <script>

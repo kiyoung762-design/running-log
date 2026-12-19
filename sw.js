@@ -1,8 +1,10 @@
 /* 오늘도 심장 ON 서비스워커 — 앱 껍데기는 캐시해서 지하·음영에서도 열린다.
-   지도 타일과 카카오 SDK는 캐시하지 않고 그대로 네트워크로 보낸다. */
-const SHELL = 'runlog-shell-v58';
+   지도 타일과 카카오 SDK는 캐시하지 않고 그대로 네트워크로 보낸다.
+   기본 음악(audio/*.mp3)은 용량이 있어 설치 때 미리 받지 않고, 서비스워커를 거치지 않고
+   브라우저가 직접 받는다(구간 요청·탐색이 매끄럽고 첫 로딩이 가볍다). */
+const SHELL = 'runlog-shell-v59';
 const FILES = [
-  './', './index.html', './app.css?v=58', './app.js?v=57', './manifest.json',
+  './', './index.html', './app.css?v=59', './app.js?v=59', './manifest.json',
   './fonts/DSEG7Classic-Bold.woff2', './logo-mark.png', './cover-runner.webp', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png'
 ];
 
@@ -23,6 +25,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;   // 카카오 지도·타일은 손대지 않는다
+  if (url.pathname.indexOf('/audio/') >= 0) return;   // 기본 러닝 음악은 브라우저가 직접 받는다
 
   e.respondWith((async () => {
     const hit = await caches.match(req);

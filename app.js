@@ -56,7 +56,7 @@
     wake: null,
     wakeOk: null,
     follow: true,
-    setting: { voice: true, vib: true, goal: 0, music: '', autopause: false, mplTab: 'file' },
+    setting: { voice: true, vib: true, goal: 0, music: '', autopause: false, mplTab: 'builtin', mplV: 1 },
     dest: null,          // 목적지 { lat, lng, name }
     dest0: 0,            // 출발할 때 남은 직선거리(m)
     arrived: false,
@@ -180,9 +180,15 @@
     if (typeof v.vib === 'boolean') S.setting.vib = v.vib;
     if (typeof v.goal === 'number' && v.goal >= 0) S.setting.goal = v.goal;
     if (typeof v.music === 'string') S.setting.music = v.music;
-    if (v.mplTab === 'file' || v.mplTab === 'yt') S.setting.mplTab = v.mplTab;
+    // 기본 음악 탭이 생기기 전 저장값('file'/'yt')은 새 탭이 보이도록 기본 음악으로 연다.
+    if (v.mplV === 1 && (v.mplTab === 'builtin' || v.mplTab === 'file' || v.mplTab === 'yt')) S.setting.mplTab = v.mplTab;
+    else S.setting.mplTab = 'builtin';
     if (typeof v.autopause === 'boolean') S.setting.autopause = v.autopause;
-    MP.tab = S.setting.mplTab === 'yt' ? 'yt' : 'file';
+    MP.tab = S.setting.mplTab === 'yt' ? 'yt' : S.setting.mplTab === 'file' ? 'file' : 'builtin';
+    if (typeof v.music === 'string' && v.music.indexOf('builtin:') === 0) {
+      const bi = BUILTIN.findIndex((t) => t.id === v.music.slice(8));
+      if (bi >= 0) BIL.idx = bi;
+    }
     S.goal = S.setting.goal;
   }
   function saveSetting() { write(LS_SET, S.setting); }
@@ -246,12 +252,14 @@
   function duck(on) {
     const ytOn = !!(YT.player && YT.playing);
     const locOn = !!(LOC.el && LOC.playing);
-    if (!ytOn && !locOn) return;
+    const bilOn = !!(BIL.el && BIL.playing);
+    if (!ytOn && !locOn && !bilOn) return;
     try {
       if (on && !ducked) {
         ducked = true;
         if (ytOn) YT.player.setVolume(Math.max(4, Math.round(YT.vol * 0.15)));
         if (locOn) LOC.el.volume = 0.15;
+        if (bilOn) bilApplyVol();
         clearTimeout(duckTimer);
         duckTimer = setTimeout(() => duck(false), 12000);   // 안전장치
       } else if (!on && ducked) {
@@ -259,6 +267,7 @@
         clearTimeout(duckTimer);
         if (YT.player) { try { YT.player.setVolume(YT.vol); } catch (e) { } }
         if (LOC.el) { try { LOC.el.volume = 1; } catch (e) { } }
+        bilApplyVol();
       }
     } catch (e) { }
   }
@@ -1164,7 +1173,7 @@
      · 유튜브: IFrame 정책상 200×200px 아래로 줄이거나 숨길 수 없어 16:9 카드로 남긴다.
      · 두 모드는 목록 시트의 '내 파일' / '유튜브' 탭으로 오간다. */
   const YT = { player: null, ready: false, playing: false, vol: 70, name: '', kind: null, list: null, video: null, errors: 0, idx: -1 };
-  const MP = { open: false, timer: null, tab: 'file' };
+  const MP = { open: false, timer: null, tab: 'builtin' };
   const LOC = {
     el: null, url: null, idx: -1, playing: false, repeat: 'all', shuffle: false,
     tracks: [], loaded: false, loading: null, busy: false, noIdb: false, seeking: false
@@ -1438,7 +1447,8 @@
     const t = list[n];
     if (!t || !t.blob) return;
     if (YT.player) { try { YT.player.pauseVideo(); } catch (e) { } destroyPlayer(); }
-    if (MP.tab !== 'file') { MP.tab = 'file'; S.setting.mplTab = 'file'; saveSetting(); applyTabUI(); }
+    if (BIL.el && BIL.playing) { try { BIL.el.pause(); } catch (e) { } }
+    if (MP.tab !== 'file') { MP.tab = 'file'; S.setting.mplTab = 'file'; S.setting.mplV = 1; saveSetting(); applyTabUI(); }
     const a = locEnsureAudio();
     if (LOC.url) { try { URL.revokeObjectURL(LOC.url); } catch (e) { } }
     LOC.url = URL.createObjectURL(t.blob);
@@ -1566,7 +1576,11 @@
     try {
       const ms = navigator.mediaSession;
       let meta = null, state = 'none';
-      if (MP.tab === 'file' && LOC.idx >= 0 && LOC.tracks[LOC.idx]) {
+      if (MP.tab === 'builtin') {
+        const t = bilTrack();
+        meta = { title: `${t.title} (${t.bpm} BPM)`, artist: '심장 ON', album: '기본 러닝 음악' };
+        state = BIL.playing ? 'playing' : 'paused';
+      } else if (MP.tab === 'file' && LOC.idx >= 0 && LOC.tracks[LOC.idx]) {
         const t = LOC.tracks[LOC.idx];
         meta = { title: t.title || t.name || '내 음악', artist: '심장ON', album: '내 폰 음악' };
         state = LOC.playing ? 'playing' : 'paused';
@@ -1590,33 +1604,40 @@
     const ms = navigator.mediaSession;
     const on = (a, fn) => { try { ms.setActionHandler(a, fn); } catch (e) { } };
     on('play', () => {
-      if (MP.tab === 'file') locResume();
+      if (MP.tab === 'builtin') bilResume();
+      else if (MP.tab === 'file') locResume();
       else if (YT.player) { try { YT.player.playVideo(); } catch (e) { } }
     });
     on('pause', () => {
-      if (MP.tab === 'file') { if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } } }
+      if (MP.tab === 'builtin') { if (BIL.el && BIL.playing) { try { BIL.el.pause(); } catch (e) { } } }
+      else if (MP.tab === 'file') { if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } } }
       else if (YT.player) { try { YT.player.pauseVideo(); } catch (e) { } }
     });
     on('previoustrack', () => {
-      if (MP.tab === 'file') locPrev();
+      if (MP.tab === 'builtin') bilPrev();
+      else if (MP.tab === 'file') locPrev();
       else if (YT.player) musicPrev();
     });
     on('nexttrack', () => {
-      if (MP.tab === 'file') locNext(false);
+      if (MP.tab === 'builtin') bilNext();
+      else if (MP.tab === 'file') locNext(false);
       else if (YT.player) musicNext(false);
     });
     on('seekto', (d) => {
       if (!d || typeof d.seekTime !== 'number') return;
-      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = d.seekTime; } catch (e) { } }
+      if (MP.tab === 'builtin' && BIL.el) { try { BIL.el.currentTime = d.seekTime; } catch (e) { } }
+      else if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = d.seekTime; } catch (e) { } }
       else if (MP.tab === 'yt' && YT.player) { try { YT.player.seekTo(d.seekTime, true); } catch (e) { } }
     });
     on('seekbackward', (d) => {
       const off = (d && d.seekOffset) || 10;
-      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.max(0, LOC.el.currentTime - off); } catch (e) { } }
+      if (MP.tab === 'builtin' && BIL.el) { try { BIL.el.currentTime = Math.max(0, BIL.el.currentTime - off); } catch (e) { } }
+      else if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.max(0, LOC.el.currentTime - off); } catch (e) { } }
     });
     on('seekforward', (d) => {
       const off = (d && d.seekOffset) || 10;
-      if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.min(locDurOf() || 1e9, LOC.el.currentTime + off); } catch (e) { } }
+      if (MP.tab === 'builtin' && BIL.el) { try { BIL.el.currentTime = Math.min(bilDurOf() || 1e9, BIL.el.currentTime + off); } catch (e) { } }
+      else if (MP.tab === 'file' && LOC.el) { try { LOC.el.currentTime = Math.min(locDurOf() || 1e9, LOC.el.currentTime + off); } catch (e) { } }
     });
   }
 
@@ -1671,6 +1692,158 @@
     }
   }
 
+  /* ── 기본 음악 — 앱에 들어 있는 무료 러닝 음악 4곡 (영상 창 없음, HTMLAudioElement) ──
+     새로 생성한 오리지널 인스트루멘털이라 광고·유튜브 없이 바로 재생되고, 저장소 안에 함께 있어 오프라인에서도 들린다. ── */
+  const BUILTIN = [
+    { id: 'warmup', file: 'audio/01-warmup-115.mp3', title: '워밍업 산책', short: '워밍업', bpm: 115, dur: 78, sub: '밝고 가벼운 시티팝 그루브' },
+    { id: 'jog', file: 'audio/02-jog-130.mp3', title: '가벼운 조깅', short: '조깅', bpm: 130, dur: 78, sub: '경쾌한 팝 록 인디 비트' },
+    { id: 'power', file: 'audio/03-power-145.mp3', title: '파워 러닝', short: '파워', bpm: 145, dur: 77, sub: '에너지 넘치는 신스웨이브' },
+    { id: 'sprint', file: 'audio/04-sprint-160.mp3', title: '라스트 스퍼트', short: '스퍼트', bpm: 160, dur: 76, sub: '강렬한 댄스 드럼앤베이스' }
+  ];
+  const BIL = { el: null, idx: 0, playing: false, loaded: false, loop: true, vol: 1, seeking: false };
+  const LS_BIL = 'runlog.builtin.v1';
+
+  function loadBuiltinPref() {
+    const v = read(LS_BIL, null) || {};
+    if (typeof v.loop === 'boolean') BIL.loop = v.loop;
+    if (typeof v.vol === 'number' && v.vol >= 0 && v.vol <= 1) BIL.vol = v.vol;
+    if (typeof v.idx === 'number' && v.idx >= 0 && v.idx < BUILTIN.length) BIL.idx = v.idx;
+  }
+  function saveBuiltinPref() { write(LS_BIL, { idx: BIL.idx, loop: BIL.loop, vol: BIL.vol }); }
+
+  function bilTrack() { return BUILTIN[BIL.idx] || BUILTIN[0]; }
+  function bilDurOf() {
+    const a = BIL.el;
+    if (a && isFinite(a.duration) && a.duration > 0) return a.duration;
+    return bilTrack().dur || 0;
+  }
+  function bilApplyVol() {
+    const a = BIL.el;
+    if (!a) return;
+    try { a.volume = Math.max(0, Math.min(1, BIL.vol * (ducked ? 0.15 : 1))); } catch (e) { }
+  }
+  function bilEnsureAudio() {
+    if (BIL.el) return BIL.el;
+    const a = new Audio();
+    a.preload = 'auto';
+    a.volume = BIL.vol;
+    a.addEventListener('play', () => { BIL.playing = true; bilSyncState(); });
+    a.addEventListener('pause', () => { BIL.playing = false; bilSyncState(); });
+    a.addEventListener('ended', () => { BIL.playing = false; bilSyncState(); bilOnEnded(); });
+    a.addEventListener('timeupdate', bilSyncProgress);
+    a.addEventListener('loadedmetadata', () => { bilSyncProgress(); bilSyncState(); });
+    a.addEventListener('durationchange', bilSyncProgress);
+    a.addEventListener('error', () => {
+      if (!a.dataset.tid) return;
+      BIL.playing = false; bilSyncState();
+      toast('기본 음악을 불러오지 못했어요. 잠시 뒤 다시 해 보세요', '🎵');
+    });
+    BIL.el = a;
+    return a;
+  }
+  function bilPauseOthers() {
+    if (YT.player) { try { YT.player.pauseVideo(); } catch (e) { } destroyPlayer(); }
+    if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
+  }
+  function playBuiltin(i, opts) {
+    opts = opts || {};
+    const n = ((Math.round(Number(i) || 0) % BUILTIN.length) + BUILTIN.length) % BUILTIN.length;
+    const t = BUILTIN[n];
+    bilPauseOthers();
+    if (MP.tab !== 'builtin') { MP.tab = 'builtin'; S.setting.mplTab = 'builtin'; S.setting.mplV = 1; saveSetting(); applyTabUI(); }
+    const a = bilEnsureAudio();
+    const same = a.dataset.tid === t.id && !!a.getAttribute('src');
+    BIL.idx = n;
+    if (!same) {
+      a.src = './' + t.file;
+      a.dataset.tid = t.id;
+      try { a.currentTime = 0; } catch (e) { }
+    } else if (opts.restart) { try { a.currentTime = 0; } catch (e) { } }
+    BIL.loaded = true;
+    bilApplyVol();
+    if (!opts.paused) {
+      let p;
+      try { p = a.play(); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(() => {
+        BIL.playing = false; bilSyncState();
+        toast('재생을 시작하지 못했어요. 재생 버튼을 다시 눌러 주세요', '🎵');
+      });
+    }
+    S.setting.music = 'builtin:' + t.id; saveSetting();
+    saveBuiltinPref();
+    bilSyncProgress(); bilSyncState();
+    if (MP.open) renderMusicBody();
+  }
+  function bilResume() {
+    const a = BIL.el;
+    if (!BIL.loaded || !a || !a.getAttribute('src')) { playBuiltin(BIL.idx); return; }
+    let p; try { p = a.play(); } catch (e) { p = null; }
+    if (p && p.catch) p.catch(() => { toast('재생하지 못했어요', '🎵'); });
+  }
+  function bilToggle() {
+    const a = BIL.el;
+    if (!BIL.loaded || !a || !a.getAttribute('src')) { playBuiltin(BIL.idx); return; }
+    if (a.paused) bilResume();
+    else { try { a.pause(); } catch (e) { } }
+  }
+  function bilPrev() {
+    if (!BIL.loaded) { playBuiltin(BIL.idx); return; }
+    playBuiltin(BIL.idx - 1, { restart: true });
+  }
+  function bilNext() {
+    if (!BIL.loaded) { playBuiltin(BIL.idx); return; }
+    playBuiltin(BIL.idx + 1);
+  }
+  function bilOnEnded() {
+    if (!BIL.loaded) return;
+    if (BIL.loop || BIL.idx < BUILTIN.length - 1) playBuiltin(BIL.idx + 1);
+    else { BIL.playing = false; bilSyncState(); bilSyncProgress(); toast('기본 음악을 끝까지 들었어요', '🎵'); }
+  }
+  function stopBuiltinMusic() {
+    if (BIL.el) { try { BIL.el.pause(); } catch (e) { } }
+    hideMusicPanel();
+    bilSyncState();
+    toast('음악을 멈췄어요. 화면을 끄고 달릴 땐 폰 음악 앱을 켜 두세요', '⏹');
+  }
+  function bilSyncState() {
+    const bar = $('#mplBi');
+    if (bar) bar.classList.toggle('playing', !!BIL.playing);
+    const btn = $('#bilPlay');
+    if (btn) {
+      btn.setAttribute('aria-label', BIL.playing ? '일시정지' : '재생');
+      btn.title = BIL.playing ? '일시정지' : '재생';
+    }
+    const t = bilTrack();
+    const tt = $('#bilTitle'), ss = $('#bilSub');
+    if (tt) tt.textContent = t.title;
+    if (ss) ss.textContent = `${t.bpm} BPM · ${BIL.playing ? t.sub : BIL.loaded ? '잠시 멈춤' : t.sub}`;
+    const lp = $('#bilLoop');
+    if (lp) {
+      lp.classList.toggle('on', BIL.loop);
+      lp.setAttribute('aria-pressed', BIL.loop ? 'true' : 'false');
+      const label = BIL.loop ? '연속 반복 켜짐' : '연속 반복 꺼짐';
+      lp.setAttribute('aria-label', label); lp.title = label;
+    }
+    document.querySelectorAll('#bilPick .bil-chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.i) === BIL.idx));
+    updateMediaSession();
+  }
+  function bilSyncProgress() {
+    const a = BIL.el;
+    const cur = a && isFinite(a.currentTime) ? a.currentTime : 0;
+    const dur = bilDurOf();
+    const c = $('#bilCur'), d = $('#bilDur'), seek = $('#bilSeek');
+    if (c) c.textContent = fmtPlayTime(cur);
+    if (d) d.textContent = fmtPlayTime(dur);
+    if (seek) {
+      seek.disabled = !BIL.loaded;
+      if (!BIL.seeking) {
+        const pct = dur > 0 ? Math.max(0, Math.min(100, cur / dur * 100)) : 0;
+        seek.value = dur > 0 ? Math.round(pct * 10) : 0;
+        seek.style.setProperty('--p', pct.toFixed(1) + '%');
+      }
+    }
+  }
+
   /* ── 패널 — 접힌(dock) 상태는 달리기 화면 맨 위 칸에 흐름으로 놓인다(지도를 덮지 않는다).
      목록을 열면(open) 화면 아래에서 올라오는 시트가 된다. ── */
   function placeMusicPanel() {
@@ -1685,10 +1858,11 @@
     const p = $('#musicPanel');
     if (!p) return;
     p.dataset.tab = MP.tab;
-    const vid = $('#mplVideo'), bar = p.querySelector('.mpl-bar'), file = $('#mplFile');
+    const vid = $('#mplVideo'), bar = p.querySelector('.mpl-bar'), file = $('#mplFile'), bi = $('#mplBi');
     if (vid) vid.hidden = MP.tab !== 'yt';
     if (bar) bar.hidden = MP.tab !== 'yt';
     if (file) file.hidden = MP.tab !== 'file';
+    if (bi) bi.hidden = MP.tab !== 'builtin';
     document.querySelectorAll('.mpl-tab').forEach((b) => {
       const on = b.dataset.tab === MP.tab;
       b.classList.toggle('on', on);
@@ -1697,6 +1871,7 @@
   }
 
   function hasMusicLoaded() {
+    if (MP.tab === 'builtin') return !!(BIL.el && BIL.loaded && BIL.el.getAttribute('src')) || !!BIL.playing;
     if (MP.tab === 'file') return !!(LOC.el && LOC.idx >= 0 && LOC.el.getAttribute('src')) || !!LOC.playing;
     return !!YT.player;
   }
@@ -1708,9 +1883,10 @@
     MP.open = mode === 'open';
     p.classList.toggle('open', MP.open);
     p.classList.toggle('dock', !MP.open);
-    const lb = $('#mplList'), fl = $('#fabList');
+    const lb = $('#mplList'), fl = $('#fabList'), bl = $('#bilList');
     if (lb) lb.textContent = MP.open ? '접기' : '목록';
     if (fl) fl.textContent = MP.open ? '접기' : '목록';
+    if (bl) bl.textContent = MP.open ? '접기' : '목록';
     applyTabUI();
     if (MP.open) renderMusicBody();
     placeMusicPanel();
@@ -1728,19 +1904,27 @@
 
   function setTab(tab, opts) {
     opts = opts || {};
-    if (tab !== 'yt') tab = 'file';
+    if (tab !== 'yt' && tab !== 'file') tab = 'builtin';
     const prev = MP.tab;
     MP.tab = tab;
-    if (S.setting.mplTab !== tab) { S.setting.mplTab = tab; if (!opts.silent) saveSetting(); }
+    if (S.setting.mplTab !== tab) { S.setting.mplTab = tab; S.setting.mplV = 1; if (!opts.silent) saveSetting(); }
     if (tab === 'file') {
-      // 유튜브 플레이어는 숨겨 두지 않고 내린다(임베드 플레이어 200px 정책).
+      // 유튜브 플레이어는 숨겨 두지 않고 내린다(임베드 플레이어 200px 정책). 기본 음악은 잠시 멈춘다(한 번에 한 소리만).
       if (YT.player) {
         try { if (YT.playing) YT.player.pauseVideo(); } catch (e) { }
         destroyPlayer();
       }
-    } else {
-      // 내 폰 음악은 잠시 멈춘다(한 번에 한 소리만).
+      if (BIL.el && BIL.playing) { try { BIL.el.pause(); } catch (e) { } }
+    } else if (tab === 'builtin') {
+      if (YT.player) {
+        try { if (YT.playing) YT.player.pauseVideo(); } catch (e) { }
+        destroyPlayer();
+      }
       if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
+    } else {
+      // 유튜브로 바꿀 때는 내 폰 음악과 기본 음악을 잠시 멈춘다(한 번에 한 소리만).
+      if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
+      if (BIL.el && BIL.playing) { try { BIL.el.pause(); } catch (e) { } }
     }
     applyTabUI();
     updateMusicBar();
@@ -1766,6 +1950,8 @@
     }
     locSyncState();
     locSyncProgress();
+    bilSyncState();
+    bilSyncProgress();
   }
 
   function createPlayer(kind, payload) {
@@ -1808,7 +1994,8 @@
   async function musicPlay(kind, payload, name) {
     if (MP.tab !== 'yt') {
       if (LOC.el && LOC.playing) { try { LOC.el.pause(); } catch (e) { } }
-      MP.tab = 'yt'; S.setting.mplTab = 'yt'; saveSetting(); applyTabUI();
+      if (BIL.el && BIL.playing) { try { BIL.el.pause(); } catch (e) { } }
+      MP.tab = 'yt'; S.setting.mplTab = 'yt'; S.setting.mplV = 1; saveSetting(); applyTabUI();
     }
     if (!MP.open && !YT.player) showMusicPanel('dock');
     const ok = await loadYT();
@@ -2011,10 +2198,43 @@
     }
   }
 
+  function renderBuiltinBody(body) {
+    const cur = BIL.idx;
+    const icoPlay = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.4.6 1.3 0 1.7l-9 6.8c-.7.5-1.7 0-1.7-.9z"/></svg>';
+    const icoPause = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.3"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.3"/></svg>';
+    const rows = BUILTIN.map((t, i) => `
+        <button class="bil-card${i === cur ? ' on' : ''}" data-i="${i}">
+          <span class="bil-bpm"><b>${t.bpm}</b><i>BPM</i></span>
+          <span class="bil-info"><b>${escapeHtml(t.title)}</b><span>${escapeHtml(t.sub)} · ${fmtPlayTime(t.dur)}</span></span>
+          <span class="bil-go">${i === cur && BIL.playing ? icoPause : icoPlay}</span>
+        </button>`).join('');
+
+    body.innerHTML = `
+      <div class="mpl-h"><span>기본 러닝 음악</span><em>4곡 · 무료 · 영상 없음</em></div>
+      <div class="bil-list">${rows}</div>
+      <div class="volrow">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+        <input id="bilVol" type="range" min="0" max="100" value="${Math.round(BIL.vol * 100)}" aria-label="기본 음악 불륨">
+      </div>
+      <p class="mpl-tip">💡 앱에 기본으로 들어 있는 러닝 음악이에요. 영상 창 없이 바로 재생되고, 화면을 잠가도 잠금화면·이어폰 버튼으로 재생과 다음 곡을 바꿀 수 있어요.</p>
+      <p class="fine">BPM이 높을수록 빠르고 힘찬 리듬이에요. 1km 음성 안내가 나오면 음악을 잠깐 줄였다가 다시 올려요.</p>`;
+
+    body.querySelectorAll('.bil-card').forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.i);
+        if (i === BIL.idx && BIL.loaded) bilToggle();
+        else playBuiltin(i);
+      };
+    });
+    const vol = body.querySelector('#bilVol');
+    if (vol) vol.oninput = () => { BIL.vol = Number(vol.value) / 100; bilApplyVol(); saveBuiltinPref(); };
+  }
+
   function renderMusicBody() {
     const body = $('#mplBody');
     if (!body) return;
-    if (MP.tab === 'file') renderLocalBody(body); else renderYtBody(body);
+    if (MP.tab === 'builtin') renderBuiltinBody(body);
+    else if (MP.tab === 'file') renderLocalBody(body); else renderYtBody(body);
   }
 
   function openMusic() {
@@ -3071,12 +3291,45 @@
     $('#mplNext').onclick = () => musicNext(false);
     $('#mplPrev').onclick = () => musicPrev();
     $('#mplClose').onclick = () => musicStop();
-    // 음악 탭 — 내 파일 / 유튜브
-    const tabFile = $('#tabFile'), tabYt = $('#tabYt');
+    // 음악 탭 — 기본 음악 / 내 파일 / 유튜브
+    const tabBuiltin = $('#tabBuiltin'), tabFile = $('#tabFile'), tabYt = $('#tabYt');
+    if (tabBuiltin) tabBuiltin.onclick = () => { if (MP.tab !== 'builtin') setTab('builtin'); };
     if (tabFile) tabFile.onclick = () => { if (MP.tab !== 'file') setTab('file'); };
     if (tabYt) tabYt.onclick = () => { if (MP.tab !== 'yt') setTab('yt'); };
     const closeFile = $('#mplCloseFile');
-    if (closeFile) closeFile.onclick = stopFileMusic;
+    if (closeFile) closeFile.onclick = () => { if (MP.tab === 'builtin') stopBuiltinMusic(); else stopFileMusic(); };
+    // 기본 음악 컴팩트 오디오 바 + 가로 곡 선택 칩
+    const elBilPrev = $('#bilPrev'), elBilNext = $('#bilNext'), elBilPlay = $('#bilPlay');
+    if (elBilPrev) elBilPrev.onclick = () => bilPrev();
+    if (elBilNext) elBilNext.onclick = () => bilNext();
+    if (elBilPlay) elBilPlay.onclick = () => bilToggle();
+    const elBilList = $('#bilList'); if (elBilList) elBilList.onclick = () => showMusicPanel(MP.open ? 'dock' : 'open');
+    const elBilLoop = $('#bilLoop');
+    if (elBilLoop) elBilLoop.onclick = () => {
+      BIL.loop = !BIL.loop; saveBuiltinPref(); bilSyncState();
+      toast(BIL.loop ? '연속 반복을 켰어요 · 마지막 곡 뒤 처음으로' : '연속 반복을 껐어요 · 마지막 곡 뒤 멈춰요', '🔁');
+    };
+    const elBilPick = $('#bilPick');
+    if (elBilPick) elBilPick.addEventListener('click', (ev) => {
+      const c = ev.target && ev.target.closest ? ev.target.closest('.bil-chip') : null;
+      if (!c) return;
+      const i = Number(c.dataset.i);
+      if (i === BIL.idx && BIL.loaded) bilToggle(); else playBuiltin(i);
+    });
+    const bilSeek = $('#bilSeek');
+    if (bilSeek) {
+      const preview = () => {
+        const a = BIL.el, dur = bilDurOf();
+        if (a && dur > 0) { try { a.currentTime = (Number(bilSeek.value) / 1000) * dur; } catch (e) { } }
+        const c = $('#bilCur'); if (c) c.textContent = fmtPlayTime(dur * Number(bilSeek.value) / 1000);
+        bilSeek.style.setProperty('--p', (Number(bilSeek.value) / 10).toFixed(1) + '%');
+      };
+      bilSeek.addEventListener('pointerdown', () => { BIL.seeking = true; });
+      bilSeek.addEventListener('input', () => { BIL.seeking = true; preview(); });
+      bilSeek.addEventListener('change', () => { preview(); BIL.seeking = false; });
+      bilSeek.addEventListener('pointerup', () => { BIL.seeking = false; });
+      bilSeek.addEventListener('touchend', () => { BIL.seeking = false; });
+    }
     // 내 파일 컴팩트 오디오 바
     const fabPrev = $('#fabPrev'), fabNext = $('#fabNext'), fabPlay = $('#fabPlay');
     if (fabPrev) fabPrev.onclick = () => locPrev();
@@ -4211,9 +4464,11 @@
     loadSetting();
     loadSim();
     loadLocPref();
+    loadBuiltinPref();
     initMediaSession();
     applyTabUI();
     locSyncState(); locSyncProgress();
+    bilSyncState(); bilSyncProgress();
     loadLocalTracks();      // 내 폰 음악(IndexedDB)은 앱을 다시 열어도 그대로 남는다
     $('#tgVoice').classList.toggle('on', S.setting.voice);
     $('#tgVib').classList.toggle('on', S.setting.vib);

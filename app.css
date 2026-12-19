@@ -304,6 +304,39 @@ input{ font-family:inherit; }
 .mpl-meta button:active{ background:#e8ecf0; }
 .mpl-storage{ margin-top:2px; }
 
+/* ── 기본 음악: 앱에 들어 있는 무료 러닝 음악 4곡 ─────────
+   영상 자리 없이 컴팩트 오디오 바만 놓고, 접힌 상태에선 가로 칩으로 곡을 바로 고른다. */
+.bil-pick{ display:flex; gap:5px; padding:2px 8px 7px; }
+.bil-chip{ flex:1 1 0; min-width:0; height:28px; padding:0 4px; border-radius:999px; background:var(--soft); color:var(--sub); display:flex; align-items:center; justify-content:center; gap:4px; font-size:10.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; }
+.bil-chip b{ font-size:10px; font-weight:900; color:var(--accent); font-variant-numeric:tabular-nums; letter-spacing:0; }
+.bil-chip.on{ background:var(--accent-soft); color:var(--ink); box-shadow:inset 0 0 0 1px rgba(255,77,20,.30); }
+.bil-chip:active{ opacity:.8; }
+.mpl.open .bil-pick{ display:none; }
+/* 목록 시트를 열었을 땐 기본 음악 바도 히어로 배치 — 버튼 순서 */
+.mpl.open #bilLoop{ order:6; }
+.mpl.open #bilList{ order:8; margin-left:auto; }
+.mpl.open .fab.bil .fab-main{ padding:12px 12px 4px 12px; }
+.bil-list{ display:flex; flex-direction:column; gap:7px; margin-bottom:13px; }
+.bil-card{ display:flex; align-items:center; gap:10px; padding:9px 11px; border-radius:14px; background:var(--soft); text-align:left; }
+.bil-card.on{ background:var(--accent-soft); box-shadow:inset 0 0 0 1px rgba(255,77,20,.22); }
+.bil-bpm{ flex:0 0 auto; width:46px; height:46px; border-radius:12px; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; box-shadow:0 1px 3px rgba(16,24,40,.08); }
+.bil-bpm b{ font-size:15px; font-weight:900; letter-spacing:-.02em; color:var(--ink); font-variant-numeric:tabular-nums; line-height:1; }
+.bil-bpm i{ font-style:normal; font-size:8px; font-weight:800; color:var(--faint); letter-spacing:.04em; }
+.bil-card.on .bil-bpm{ background:var(--accent); }
+.bil-card.on .bil-bpm b{ color:#fff; }
+.bil-card.on .bil-bpm i{ color:rgba(255,255,255,.82); }
+.bil-info{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.bil-info b{ font-size:13.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bil-card.on .bil-info b{ color:var(--accent); }
+.bil-info span{ font-size:10.5px; font-weight:600; color:var(--sub); letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bil-go{ flex:0 0 auto; width:30px; height:30px; border-radius:50%; background:#fff; color:var(--accent); display:flex; align-items:center; justify-content:center; box-shadow:0 1px 3px rgba(16,24,40,.08); }
+.bil-card.on .bil-go{ background:var(--accent); color:#fff; }
+@media (max-height:700px){
+  #view-run.has-music .bil-pick{ padding:1px 6px 5px; }
+  #view-run.has-music .bil-chip{ height:24px; }
+  #view-run.has-music .fab-prog{ padding-bottom:3px; }
+}
+
 /* ── 화면 잠금 ─────────────────────────────────────────── */
 .lockscreen{
   position:fixed; inset:0; z-index:44;
