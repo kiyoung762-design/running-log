@@ -87,9 +87,9 @@ input{ font-family:inherit; }
   font-size:13px; color:var(--sub); line-height:1.6; background:#f3f5f7;
 }
 .map-fallback[hidden]{ display:none; }
-.mapchips{ position:absolute; left:12px; top:calc(10px + var(--safe-t)); display:flex; gap:6px; z-index:4; pointer-events:none; }
+.mapchips{ position:absolute; left:12px; top:calc(10px + var(--safe-t)); display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px; z-index:4; pointer-events:none; max-width:calc(100% - 182px); }
 .mapchips[hidden]{ display:none; }
-.mapchips.right{ left:auto; right:12px; }
+.mapchips.right{ left:auto; right:12px; flex-wrap:nowrap; max-width:none; }
 .chip{
   display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 11px;
   border-radius:999px; background:rgba(255,255,255,.95); color:var(--ink);
@@ -124,10 +124,11 @@ input{ font-family:inherit; }
 /* 음성 코칭 빠른 토글 — 아이콘 + 이름 (달리는 중에도 한 번에 켜고 끔) */
 .mapchip-btn.voice{ width:auto; padding:0 11px 0 9px; gap:6px; border-radius:999px; }
 .mapchip-btn.voice .lbl{ font-size:11.5px; font-weight:700; letter-spacing:-.01em; }
-.mapchips.below{ top:calc(46px + var(--safe-t)); }
+.mapchips.below{ top:calc(84px + var(--safe-t)); }
 .chip-sim{ color:#1d4ed8; background:rgba(239,246,255,.97); }
 .chip-sim[hidden]{ display:none; }
 @media (max-width:380px){
+  .mapchips{ max-width:calc(100% - 154px); }
   .mapchip-btn.voice{ width:36px; padding:0; }
   .mapchip-btn.voice .lbl{ display:none; }
 }
@@ -304,10 +305,11 @@ input{ font-family:inherit; }
 .mpl-meta button:active{ background:#e8ecf0; }
 .mpl-storage{ margin-top:2px; }
 
-/* ── 기본 음악: 앱에 들어 있는 무료 러닝 음악 4곡 ─────────
-   영상 자리 없이 컴팩트 오디오 바만 놓고, 접힌 상태에선 가로 칩으로 곡을 바로 고른다. */
-.bil-pick{ display:flex; gap:5px; padding:2px 8px 7px; }
-.bil-chip{ flex:1 1 0; min-width:0; height:28px; padding:0 4px; border-radius:999px; background:var(--soft); color:var(--sub); display:flex; align-items:center; justify-content:center; gap:4px; font-size:10.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; }
+/* ── 기본 음악: 앱에 들어 있는 무료 한국어 보컬 러닝 노래 10곡 ─────────
+   영상 자리 없이 컴팩트 오디오 바만 놓고, 접힌 상태에선 가로 스크롤 칩으로 10곡을 바로 고른다. */
+.bil-pick{ display:flex; gap:6px; padding:2px 10px 8px; overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; scrollbar-width:none; touch-action:pan-x; }
+.bil-pick::-webkit-scrollbar{ display:none; }
+.bil-chip{ flex:0 0 auto; min-width:0; height:30px; padding:0 11px; border-radius:999px; background:var(--soft); color:var(--sub); display:flex; align-items:center; justify-content:center; gap:5px; font-size:11px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; }
 .bil-chip b{ font-size:10px; font-weight:900; color:var(--accent); font-variant-numeric:tabular-nums; letter-spacing:0; }
 .bil-chip.on{ background:var(--accent-soft); color:var(--ink); box-shadow:inset 0 0 0 1px rgba(255,77,20,.30); }
 .bil-chip:active{ opacity:.8; }
@@ -325,15 +327,20 @@ input{ font-family:inherit; }
 .bil-card.on .bil-bpm{ background:var(--accent); }
 .bil-card.on .bil-bpm b{ color:#fff; }
 .bil-card.on .bil-bpm i{ color:rgba(255,255,255,.82); }
-.bil-info{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.bil-info{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
 .bil-info b{ font-size:13.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .bil-card.on .bil-info b{ color:var(--accent); }
-.bil-info span{ font-size:10.5px; font-weight:600; color:var(--sub); letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bil-meta{ display:flex; align-items:center; gap:4px; min-width:0; }
+.bil-tag{ flex:0 0 auto; font-style:normal; font-size:9.5px; font-weight:800; line-height:1; padding:4px 6px; border-radius:999px; background:#fff; color:var(--sub); letter-spacing:-.01em; white-space:nowrap; box-shadow:inset 0 0 0 1px rgba(16,24,40,.07); }
+.bil-tag.v.f{ color:#be185d; background:#fdf2f8; box-shadow:inset 0 0 0 1px rgba(190,24,93,.14); }
+.bil-tag.v.m{ color:#1d4ed8; background:#eff6ff; box-shadow:inset 0 0 0 1px rgba(29,78,216,.14); }
+.bil-card.on .bil-tag{ background:rgba(255,255,255,.86); }
+.bil-meta i{ margin-left:auto; flex:0 0 auto; font-style:normal; font-size:10.5px; font-weight:700; color:var(--faint); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .bil-go{ flex:0 0 auto; width:30px; height:30px; border-radius:50%; background:#fff; color:var(--accent); display:flex; align-items:center; justify-content:center; box-shadow:0 1px 3px rgba(16,24,40,.08); }
 .bil-card.on .bil-go{ background:var(--accent); color:#fff; }
 @media (max-height:700px){
-  #view-run.has-music .bil-pick{ padding:1px 6px 5px; }
-  #view-run.has-music .bil-chip{ height:24px; }
+  #view-run.has-music .bil-pick{ padding:1px 8px 5px; }
+  #view-run.has-music .bil-chip{ height:25px; }
   #view-run.has-music .fab-prog{ padding-bottom:3px; }
 }
 

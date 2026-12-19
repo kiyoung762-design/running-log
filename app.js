@@ -187,7 +187,7 @@
     MP.tab = S.setting.mplTab === 'yt' ? 'yt' : S.setting.mplTab === 'file' ? 'file' : 'builtin';
     if (typeof v.music === 'string' && v.music.indexOf('builtin:') === 0) {
       const bi = BUILTIN.findIndex((t) => t.id === v.music.slice(8));
-      if (bi >= 0) BIL.idx = bi;
+      BIL.idx = bi >= 0 ? bi : 0;   // 지워진 옛 곡(warmup/jog/power/sprint)은 1번 곡으로 안전하게
     }
     S.goal = S.setting.goal;
   }
@@ -1692,13 +1692,20 @@
     }
   }
 
-  /* ── 기본 음악 — 앱에 들어 있는 무료 러닝 음악 4곡 (영상 창 없음, HTMLAudioElement) ──
-     새로 생성한 오리지널 인스트루멘털이라 광고·유튜브 없이 바로 재생되고, 저장소 안에 함께 있어 오프라인에서도 들린다. ── */
+  /* ── 기본 음악 — 앱에 들어 있는 무료 한국어 보컬 러닝 노래 10곡 (영상 창 없음, HTMLAudioElement) ──
+     장르마다 다른 오리지널 보컬 노래라 광고·유튜브 없이 바로 재생되고, 저장소 안에 함께 있어 오프라인에서도 들린다.
+     BPM이 낮은 순(102 → 150)으로 담았다. ── */
   const BUILTIN = [
-    { id: 'warmup', file: 'audio/01-warmup-115.mp3', title: '워밍업 산책', short: '워밍업', bpm: 115, dur: 78, sub: '밝고 가벼운 시티팝 그루브' },
-    { id: 'jog', file: 'audio/02-jog-130.mp3', title: '가벼운 조깅', short: '조깅', bpm: 130, dur: 78, sub: '경쾌한 팝 록 인디 비트' },
-    { id: 'power', file: 'audio/03-power-145.mp3', title: '파워 러닝', short: '파워', bpm: 145, dur: 77, sub: '에너지 넘치는 신스웨이브' },
-    { id: 'sprint', file: 'audio/04-sprint-160.mp3', title: '라스트 스퍼트', short: '스퍼트', bpm: 160, dur: 76, sub: '강렬한 댄스 드럼앤베이스' }
+    { id: 'hiphop', file: 'audio/01-hiphop-102.mp3', title: '아침 그루브', short: '그루브', bpm: 102, dur: 88, genre: '그루브 힙합', vocal: '남성' },
+    { id: 'jazz', file: 'audio/02-jazz-112.mp3', title: '재즈 스텝', short: '재즈', bpm: 112, dur: 89, genre: '애시드 재즈', vocal: '여성' },
+    { id: 'acoustic', file: 'audio/03-acoustic-118.mp3', title: '바람의 길', short: '포크', bpm: 118, dur: 88, genre: '어쿠스틱 포크', vocal: '남성' },
+    { id: 'funk', file: 'audio/04-funk-120.mp3', title: '펑키 부기', short: '펑크', bpm: 120, dur: 90, genre: '디스코 펑크', vocal: '여성' },
+    { id: 'afro', file: 'audio/05-afro-122.mp3', title: '아프로 비트', short: '아프로', bpm: 122, dur: 89, genre: '아프로비트', vocal: '남성' },
+    { id: 'house', file: 'audio/06-house-126.mp3', title: '선라이즈 하우스', short: '하우스', bpm: 126, dur: 88, genre: '트로피컬 하우스', vocal: '여성' },
+    { id: 'latin', file: 'audio/07-latin-128.mp3', title: '라틴 불꽃', short: '라틴', bpm: 128, dur: 90, genre: '라틴 팝', vocal: '남성' },
+    { id: 'kpop', file: 'audio/08-kpop-134.mp3', title: '기분 업', short: '케이팝', bpm: 134, dur: 95, genre: '업비트 댄스 팝', vocal: '여성' },
+    { id: 'trance', file: 'audio/09-trance-138.mp3', title: '별빛 질주', short: '트랜스', bpm: 138, dur: 89, genre: '업리프팅 트랜스', vocal: '여성' },
+    { id: 'rock', file: 'audio/10-rock-150.mp3', title: '끝까지 질주', short: '록', bpm: 150, dur: 87, genre: '에너지 펑크 록', vocal: '남성' }
   ];
   const BIL = { el: null, idx: 0, playing: false, loaded: false, loop: true, vol: 1, seeking: false };
   const LS_BIL = 'runlog.builtin.v1';
@@ -1707,11 +1714,22 @@
     const v = read(LS_BIL, null) || {};
     if (typeof v.loop === 'boolean') BIL.loop = v.loop;
     if (typeof v.vol === 'number' && v.vol >= 0 && v.vol <= 1) BIL.vol = v.vol;
-    if (typeof v.idx === 'number' && v.idx >= 0 && v.idx < BUILTIN.length) BIL.idx = v.idx;
+    // 저장된 곡 ID가 있으면 그 곡으로. 지워진 옛 곡 ID(warmup/jog/power/sprint 등)거나 범위 밖이면 1번 곡으로 안전하게.
+    let idx = -1;
+    if (typeof v.id === 'string') idx = BUILTIN.findIndex((t) => t.id === v.id);
+    else if (typeof v.idx === 'number' && v.idx >= 0 && v.idx < BUILTIN.length) idx = Math.floor(v.idx);
+    BIL.idx = idx >= 0 ? idx : 0;
+    if (idx < 0 && (typeof v.id === 'string' || typeof v.idx === 'number')) saveBuiltinPref();
   }
-  function saveBuiltinPref() { write(LS_BIL, { idx: BIL.idx, loop: BIL.loop, vol: BIL.vol }); }
+  function saveBuiltinPref() { write(LS_BIL, { idx: BIL.idx, id: bilTrack().id, loop: BIL.loop, vol: BIL.vol }); }
 
   function bilTrack() { return BUILTIN[BIL.idx] || BUILTIN[0]; }
+  function bilRenderChips() {
+    const pick = $('#bilPick');
+    if (!pick) return;
+    pick.innerHTML = BUILTIN.map((t, i) =>
+      `<button class="bil-chip${i === BIL.idx ? ' on' : ''}" data-i="${i}" aria-label="${escapeHtml(t.bpm + ' BPM ' + t.genre + ' ' + t.title + ' · ' + t.vocal + ' 보컬')}"><b>${t.bpm}</b>${escapeHtml(t.short)}</button>`).join('');
+  }
   function bilDurOf() {
     const a = BIL.el;
     if (a && isFinite(a.duration) && a.duration > 0) return a.duration;
@@ -1816,7 +1834,8 @@
     const t = bilTrack();
     const tt = $('#bilTitle'), ss = $('#bilSub');
     if (tt) tt.textContent = t.title;
-    if (ss) ss.textContent = `${t.bpm} BPM · ${BIL.playing ? t.sub : BIL.loaded ? '잠시 멈춤' : t.sub}`;
+    const meta = `${t.bpm} BPM · ${t.genre} · ${t.vocal}`;
+    if (ss) ss.textContent = BIL.loaded && !BIL.playing ? `잠시 멈춤 · ${t.bpm} BPM · ${t.genre}` : meta;
     const lp = $('#bilLoop');
     if (lp) {
       lp.classList.toggle('on', BIL.loop);
@@ -1824,7 +1843,19 @@
       const label = BIL.loop ? '연속 반복 켜짐' : '연속 반복 꺼짐';
       lp.setAttribute('aria-label', label); lp.title = label;
     }
-    document.querySelectorAll('#bilPick .bil-chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.i) === BIL.idx));
+    const pick = $('#bilPick');
+    document.querySelectorAll('#bilPick .bil-chip').forEach((c) => {
+      const on = Number(c.dataset.i) === BIL.idx;
+      c.classList.toggle('on', on);
+      c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      // 고른 칩이 가로 스크롤 밖에 있으면 가운데로 보이게 옮긴다
+      if (on && pick && pick.offsetParent !== null) {
+        try {
+          const cr = c.getBoundingClientRect(), pr = pick.getBoundingClientRect();
+          pick.scrollLeft += (cr.left - pr.left) - (pick.clientWidth - cr.width) / 2;
+        } catch (e) { }
+      }
+    });
     updateMediaSession();
   }
   function bilSyncProgress() {
@@ -2203,20 +2234,20 @@
     const icoPlay = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.2c0-.9 1-1.4 1.7-.9l9 6.8c.6.4.6 1.3 0 1.7l-9 6.8c-.7.5-1.7 0-1.7-.9z"/></svg>';
     const icoPause = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="7" y="5" width="3.6" height="14" rx="1.3"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.3"/></svg>';
     const rows = BUILTIN.map((t, i) => `
-        <button class="bil-card${i === cur ? ' on' : ''}" data-i="${i}">
+        <button class="bil-card${i === cur ? ' on' : ''}" data-i="${i}" aria-label="${escapeHtml(t.title + ' · ' + t.genre + ' · ' + t.vocal + ' 보컬 · ' + t.bpm + ' BPM · ' + fmtPlayTime(t.dur))}">
           <span class="bil-bpm"><b>${t.bpm}</b><i>BPM</i></span>
-          <span class="bil-info"><b>${escapeHtml(t.title)}</b><span>${escapeHtml(t.sub)} · ${fmtPlayTime(t.dur)}</span></span>
+          <span class="bil-info"><b>${escapeHtml(t.title)}</b><span class="bil-meta"><em class="bil-tag">${escapeHtml(t.genre)}</em><em class="bil-tag v ${t.vocal === '여성' ? 'f' : 'm'}">${escapeHtml(t.vocal)} 보컬</em><i>${fmtPlayTime(t.dur)}</i></span></span>
           <span class="bil-go">${i === cur && BIL.playing ? icoPause : icoPlay}</span>
         </button>`).join('');
 
     body.innerHTML = `
-      <div class="mpl-h"><span>기본 러닝 음악</span><em>4곡 · 무료 · 영상 없음</em></div>
+      <div class="mpl-h"><span>기본 러닝 음악</span><em>한국어 노래 10곡 · 무료 · 영상 없음</em></div>
       <div class="bil-list">${rows}</div>
       <div class="volrow">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
         <input id="bilVol" type="range" min="0" max="100" value="${Math.round(BIL.vol * 100)}" aria-label="기본 음악 불륨">
       </div>
-      <p class="mpl-tip">💡 앱에 기본으로 들어 있는 러닝 음악이에요. 영상 창 없이 바로 재생되고, 화면을 잠가도 잠금화면·이어폰 버튼으로 재생과 다음 곡을 바꿀 수 있어요.</p>
+      <p class="mpl-tip">💡 다양한 장르의 한국어 보컬 러닝 노래 10곡이에요. 영상 창 없이 바로 재생되고, 화면을 잠가도 잠금화면·이어폰 버튼으로 재생과 다음 곡을 바꿀 수 있어요.</p>
       <p class="fine">BPM이 높을수록 빠르고 힘찬 리듬이에요. 1km 음성 안내가 나오면 음악을 잠깐 줄였다가 다시 올려요.</p>`;
 
     body.querySelectorAll('.bil-card').forEach((b) => {
@@ -4465,6 +4496,7 @@
     loadSim();
     loadLocPref();
     loadBuiltinPref();
+    bilRenderChips();
     initMediaSession();
     applyTabUI();
     locSyncState(); locSyncProgress();

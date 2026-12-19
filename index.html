@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="./app.css?v=59">
+<link rel="stylesheet" href="./app.css?v=60">
 </head>
 <body>
 
@@ -113,7 +113,7 @@
             <span id="fabDur">0:00</span>
           </div>
         </div>
-        <!-- 기본 음악 모드 — 앱에 들어 있는 무료 러닝 음악 4곡: 컴팩트 오디오 바 + 가로 곡 선택 칩 (영상 없음) -->
+        <!-- 기본 음악 모드 — 앱에 들어 있는 무료 한국어 보컬 러닝 노래 10곡: 컴팩트 오디오 바 + 가로 스크롤 곡 선택 칩 (영상 없음) -->
         <div class="fab bil" id="mplBi" hidden>
           <div class="fab-main">
             <div class="fab-ctl">
@@ -145,10 +145,7 @@
             <span id="bilDur">0:00</span>
           </div>
           <div class="bil-pick" id="bilPick" role="group" aria-label="기본 러닝 음악 고르기">
-            <button class="bil-chip on" data-i="0"><b>115</b>워밍업</button>
-            <button class="bil-chip" data-i="1"><b>130</b>조깅</button>
-            <button class="bil-chip" data-i="2"><b>145</b>파워</button>
-            <button class="bil-chip" data-i="3"><b>160</b>스퍼트</button>
+            <!-- 10곡 칩은 app.js(bilRenderChips)가 곡 목록에서 그린다 -->
           </div>
         </div>
         <div class="mpl-body" id="mplBody"></div>
@@ -422,7 +419,7 @@
   </div>
 </div>
 
-<script src="./app.js?v=59"></script>
+<script src="./app.js?v=60"></script>
 
 <!-- 👀 오늘 방문자 수 — 무료 경량 카운터(하루 1회 +1, 이후 조회). 실패해도 앱은 그대로 동작 -->
 <script>

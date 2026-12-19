@@ -2,9 +2,9 @@
    지도 타일과 카카오 SDK는 캐시하지 않고 그대로 네트워크로 보낸다.
    기본 음악(audio/*.mp3)은 용량이 있어 설치 때 미리 받지 않고, 서비스워커를 거치지 않고
    브라우저가 직접 받는다(구간 요청·탐색이 매끄럽고 첫 로딩이 가볍다). */
-const SHELL = 'runlog-shell-v59';
+const SHELL = 'runlog-shell-v60';
 const FILES = [
-  './', './index.html', './app.css?v=59', './app.js?v=59', './manifest.json',
+  './', './index.html', './app.css?v=60', './app.js?v=60', './manifest.json',
   './fonts/DSEG7Classic-Bold.woff2', './logo-mark.png', './cover-runner.webp', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon-32.png'
 ];
 
